@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>DropKey — Пополнение игр и подарочные карты в Telegram</title>
+  <meta name="description" content="Мгновенное пополнение Steam, PUBG Mobile, Genshin Impact и официальные подарочные карты PlayStation, Apple, Xbox, Roblox прямо в Telegram." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <rect x="3" y="3" width="18" height="18" rx="5" stroke="currentColor" stroke-width="2.2"/>
+            <path d="M9 12L11.2 14.2L15.5 9.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <span class="brand-name">DropKey</span>
+          <span class="brand-env" id="authModeLabel">Telegram Store</span>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="currency-switch" role="group" aria-label="Валюта отображения">
+          <button type="button" class="cur-btn active" data-currency="RUB" id="cur-rub">₽</button>
+          <button type="button" class="cur-btn" data-currency="USD" id="cur-usd">$</button>
+          <button type="button" class="cur-btn" data-currency="XTR" id="cur-xtr">★</button>
+        </div>
+        <button type="button" class="icon-btn" id="themeToggleBtn" aria-label="Переключить тему" title="Переключить тему">
+          <svg id="themeIconSun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg id="themeIconMoon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content Views -->
+    <main class="main-content">
+      <!-- TAB 1: CATALOG -->
+      <section id="view-catalog" class="tab-view active" aria-label="Витрина товаров">
+        <div class="catalog-intro">
+          <div class="intro-row">
+            <div>
+              <h1 class="page-title">Цифровые товары</h1>
+              <p class="page-subtitle">Моментальная выдача кодов и пополнение аккаунтов 24/7</p>
+            </div>
+            <button type="button" class="wallet-chip" id="headerBalanceBtn" title="Ваш баланс">
+              <span class="wallet-chip-label">Баланс</span>
+              <span class="wallet-chip-value" id="headerBalanceValue">—</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="search-wrap">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input type="search" id="searchInput" class="search-input" placeholder="Поиск: Steam, PlayStation, PUBG, Apple..." autocomplete="off" />
+        </div>
+
+        <div class="filter-bar">
+          <div class="chip-scroll" id="categoryTabs" role="tablist" aria-label="Категории">
+            <button type="button" class="filter-chip active" data-category="all" id="cat-all">Все</button>
+            <button type="button" class="filter-chip" data-category="topup" id="cat-topup">Пополнение игр</button>
+            <button type="button" class="filter-chip" data-category="giftcard" id="cat-giftcard">Подарочные карты</button>
+            <button type="button" class="filter-chip" data-category="subscription" id="cat-subscription">Подписки</button>
+          </div>
+          <div class="region-scroll" id="regionFilters" aria-label="Регион">
+            <button type="button" class="region-chip active" data-region="all">Все регионы</button>
+            <button type="button" class="region-chip" data-region="RU/CIS">RU / CIS</button>
+            <button type="button" class="region-chip" data-region="Global">Global</button>
+            <button type="button" class="region-chip" data-region="TR">Турция</button>
+            <button type="button" class="region-chip" data-region="US">США</button>
+          </div>
+        </div>
+
+        <div id="productGrid" class="product-grid" aria-live="polite">
+          <!-- Populated dynamically -->
+        </div>
+
+        <div id="emptyCatalog" class="empty-state" hidden>
+          <p class="empty-title">Ничего не найдено</p>
+          <p class="empty-text">Попробуйте сбросить фильтры или изменить поисковый запрос.</p>
+          <button type="button" class="btn btn-secondary" id="resetFiltersBtn">Сбросить фильтры</button>
+        </div>
+      </section>
+
+      <!-- TAB 2: ORDERS -->
+      <section id="view-orders" class="tab-view" aria-label="История заказов" hidden>
+        <div class="section-header">
+          <h2 class="section-title">Мои заказы</h2>
+          <button type="button" class="text-btn" id="refreshOrdersBtn">Обновить</button>
+        </div>
+        <div id="ordersList" class="orders-list">
+          <!-- Populated dynamically -->
+        </div>
+        <div id="emptyOrders" class="empty-state" hidden>
+          <p class="empty-title">Заказов пока нет</p>
+          <p class="empty-text">Выберите игру или подарочную карту в витрине — доставка займёт меньше минуты.</p>
+          <button type="button" class="btn btn-primary" id="goCatalogFromOrdersBtn">Перейти в витрину</button>
+        </div>
+      </section>
+
+      <!-- TAB 3: PROFILE & REFERRAL -->
+      <section id="view-profile" class="tab-view" aria-label="Профиль и реферальная программа" hidden>
+        <div class="profile-card">
+          <div class="profile-head">
+            <div class="avatar-circle" id="profileAvatar">А</div>
+            <div>
+              <h2 class="profile-name" id="profileName">Загрузка...</h2>
+              <p class="profile-meta" id="profileMeta">@username · ID —</p>
+            </div>
+          </div>
+
+          <div class="wallet-panel">
+            <div>
+              <span class="wallet-label">Демо-баланс кошелька</span>
+              <div class="wallet-amount" id="profileBalance">$0.00</div>
+              <span class="wallet-sub" id="profileBalanceSub">Для мгновенного тестирования заказов</span>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="demoTopupBtn">+ $100 демо</button>
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <div class="card-header-row">
+            <h3 class="card-title">Партнёрская программа (CPA)</h3>
+            <span class="badge-emerald" id="refPctBadge">+3% с заказа</span>
+          </div>
+          <p class="card-desc">
+            Делитесь персональной ссылкой с друзьями. Вы автоматически получаете бонус на баланс с каждой их оплаченной покупки.
+          </p>
+
+          <div class="stat-pair">
+            <div class="stat-box">
+              <span class="stat-label">Приглашено друзей</span>
+              <span class="stat-value" id="refCountValue">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Заработано</span>
+              <span class="stat-value" id="refEarningsValue">$0.00</span>
+            </div>
+          </div>
+
+          <div class="copy-row">
+            <input type="text" id="refLinkInput" class="mono-input" readonly value="" aria-label="Реферальная ссылка" />
+            <button type="button" class="btn btn-secondary btn-sm" id="copyRefLinkBtn">Копировать</button>
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <h3 class="card-title">Активные промокоды для теста</h3>
+          <div class="promo-hints">
+            <button type="button" class="promo-pill" data-promo="WELCOME5"><code>WELCOME5</code> — скидка 5%</button>
+            <button type="button" class="promo-pill" data-promo="GAMER10"><code>GAMER10</code> — 10% от $10</button>
+            <button type="button" class="promo-pill" data-promo="VIP15"><code>VIP15</code> — 15% от $30</button>
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <h3 class="card-title">Статус интеграций</h3>
+          <ul class="status-list" id="gatewayStatusList">
+            <!-- Populated dynamically -->
+          </ul>
+        </div>
+      </section>
+
+      <!-- TAB 4: ADMIN -->
+      <section id="view-admin" class="tab-view" aria-label="Панель управления" hidden>
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Панель владельца</h2>
+            <p class="section-sub">Экономика, маржинальность и последние транзакции</p>
+          </div>
+          <button type="button" class="text-btn" id="refreshAdminBtn">Обновить</button>
+        </div>
+
+        <div class="kpi-grid" id="adminKpiGrid">
+          <div class="kpi-card">
+            <span class="kpi-label">Оборот (GMV)</span>
+            <span class="kpi-value" id="kpiGmv">$0.00</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Чистая прибыль</span>
+            <span class="kpi-value kpi-positive" id="kpiProfit">$0.00</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Заказов выдано</span>
+            <span class="kpi-value" id="kpiOrders">0</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Средняя маржа</span>
+            <span class="kpi-value" id="kpiMargin">0%</span>
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <div class="card-header-row">
+            <h3 class="card-title">Управление наценкой (%)</h3>
+            <span class="muted-note">Цены на витрине обновляются сразу</span>
+          </div>
+          <div id="adminMarkupList" class="markup-list">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <h3 class="card-title">Последние заказы магазина</h3>
+          <div id="adminOrdersList" class="admin-orders-list">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="bottom-nav" aria-label="Основная навигация">
+      <button type="button" class="nav-item active" data-tab="catalog" id="nav-catalog">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/>
+        </svg>
+        <span>Витрина</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="orders" id="nav-orders">
+        <span class="nav-icon-wrap">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>
+          </svg>
+          <span class="nav-badge" id="ordersCountBadge" hidden>0</span>
+        </span>
+        <span>Заказы</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="profile" id="nav-profile">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>
+        </svg>
+        <span>Профиль</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="admin" id="nav-admin" hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>
+        </svg>
+        <span>Админ</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- PRODUCT & CHECKOUT DRAWER -->
+  <div id="checkoutBackdrop" class="sheet-backdrop" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetProductTitle">
+      <div class="sheet-handle-bar"><span class="sheet-handle"></span></div>
+      <div class="sheet-topbar">
+        <span class="sheet-region-pill" id="sheetRegion">Global</span>
+        <button type="button" class="icon-btn" id="closeCheckoutBtn" aria-label="Закрыть">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="sheet-scroll">
+        <div class="sheet-hero">
+          <img id="sheetImage" src="" alt="" class="sheet-hero-img" />
+        </div>
+
+        <div class="sheet-title-block">
+          <h2 id="sheetProductTitle" class="sheet-title">Товар</h2>
+          <p id="sheetProductSubtitle" class="sheet-subtitle"></p>
+          <div class="sheet-meta-row">
+            <span class="meta-item" id="sheetDeliveryType">Цифровой код</span>
+            <span class="meta-dot">·</span>
+            <span class="meta-item" id="sheetDeliveryEta">Моментально</span>
+          </div>
+        </div>
+
+        <!-- Step 1: SKU Selector -->
+        <div class="form-section">
+          <label class="form-label">1. Выберите номинал</label>
+          <div id="skuGrid" class="sku-grid"></div>
+        </div>
+
+        <!-- Step 2: Account / Delivery Fields -->
+        <div class="form-section" id="dynamicInputsSection">
+          <label class="form-label">2. Данные для доставки</label>
+          <div id="dynamicInputsContainer" class="inputs-stack"></div>
+        </div>
+
+        <!-- Step 3: Promo Code -->
+        <div class="form-section">
+          <label class="form-label" for="promoInput">3. Промокод (необязательно)</label>
+          <div class="promo-row">
+            <input type="text" id="promoInput" class="text-input" placeholder="WELCOME5, GAMER10..." autocomplete="off" />
+            <button type="button" class="btn btn-secondary btn-sm" id="applyPromoBtn">Применить</button>
+          </div>
+          <p id="promoFeedback" class="field-feedback" hidden></p>
+        </div>
+
+        <!-- Step 4: Payment Method -->
+        <div class="form-section">
+          <label class="form-label">4. Способ оплаты</label>
+          <div class="payment-options" id="paymentMethodsContainer">
+            <button type="button" class="pay-option active" data-method="demo" id="pay-demo">
+              <div class="pay-option-left">
+                <span class="pay-title">Демо-баланс</span>
+                <span class="pay-sub" id="payDemoSub">Мгновенная тестовая оплата</span>
+              </div>
+              <span class="pay-price" id="payPriceDemo">—</span>
+            </button>
+            <button type="button" class="pay-option" data-method="stars" id="pay-stars">
+              <div class="pay-option-left">
+                <span class="pay-title">Telegram Stars ★</span>
+                <span class="pay-sub" id="payStarsSub">Встроенная оплата Telegram</span>
+              </div>
+              <span class="pay-price" id="payPriceStars">—</span>
+            </button>
+            <button type="button" class="pay-option" data-method="cryptobot_usdt" id="pay-usdt">
+              <div class="pay-option-left">
+                <span class="pay-title">CryptoBot — USDT</span>
+                <span class="pay-sub" id="payUsdtSub">Оплата без комиссии сети</span>
+              </div>
+              <span class="pay-price" id="payPriceUsdt">—</span>
+            </button>
+            <button type="button" class="pay-option" data-method="cryptobot_ton" id="pay-ton">
+              <div class="pay-option-left">
+                <span class="pay-title">CryptoBot — TON</span>
+                <span class="pay-sub" id="payTonSub">Моментальный перевод в TON</span>
+              </div>
+              <span class="pay-price" id="payPriceTon">—</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Summary & Instructions -->
+        <div class="summary-box">
+          <div class="summary-row">
+            <span>Товар</span>
+            <span id="summaryItemLabel">—</span>
+          </div>
+          <div class="summary-row" id="summaryDiscountRow" hidden>
+            <span>Скидка по промокоду</span>
+            <span class="text-emerald" id="summaryDiscountVal">-$0.00</span>
+          </div>
+          <div class="summary-row summary-total">
+            <span>К оплате</span>
+            <span id="summaryTotalVal">—</span>
+          </div>
+        </div>
+
+        <p class="instructions-note" id="sheetInstructions"></p>
+      </div>
+
+      <div class="sheet-footer">
+        <button type="button" class="btn btn-primary btn-block" id="submitOrderBtn">
+          Оплатить заказ
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ORDER RECEIPT & SANDBOX PAY MODAL -->
+  <div id="receiptBackdrop" class="sheet-backdrop" hidden>
+    <div class="sheet sheet-compact" role="dialog" aria-modal="true" aria-labelledby="receiptTitle">
+      <div class="sheet-handle-bar"><span class="sheet-handle"></span></div>
+      <div class="sheet-topbar">
+        <span class="mono-id" id="receiptOrderId">DK-...</span>
+        <button type="button" class="icon-btn" id="closeReceiptBtn" aria-label="Закрыть">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="sheet-scroll" id="receiptBody">
+        <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
