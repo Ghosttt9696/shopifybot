@@ -68,7 +68,7 @@ export const reloadlySupplier = {
         quantity: 1,
         unitPrice: sku.face_value,
         customIdentifier: order.id,
-        senderName: 'KamilPay Store',
+        senderName: 'KämilPay Store',
         recipientEmail: targetPayload.email || `order-${order.id}@kamilpay.local`,
       }),
     });

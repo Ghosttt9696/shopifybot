@@ -57,7 +57,7 @@ export function createTelegramBot() {
 
     const keyboard = new InlineKeyboard();
     if (config.webappUrl.startsWith('https://')) {
-      keyboard.webApp('🛍 Открыть витрину KamilPay', config.webappUrl);
+      keyboard.webApp('🛍 Открыть витрину KämilPay', config.webappUrl);
     } else {
       keyboard.url('🛍 Открыть витрину (требуется HTTPS)', config.webappUrl);
     }
@@ -65,7 +65,7 @@ export function createTelegramBot() {
     const welcomeText = [
       `Привет, <b>${user.first_name}</b>! 👋`,
       ``,
-      `<b>KamilPay</b> — моментальное пополнение игровых аккаунтов и официальные подарочные карты прямо в Telegram.`,
+      `<b>KämilPay</b> — моментальное пополнение игровых аккаунтов и официальные подарочные карты прямо в Telegram.`,
       ``,
       `• Steam, PUBG Mobile, Genshin Impact, Valorant`,
       `• PlayStation Store (TR), Apple (US), Xbox Game Pass, Roblox`,
@@ -87,7 +87,7 @@ export function createTelegramBot() {
       .map(hydrateOrder);
 
     if (!rows.length) {
-      return ctx.reply('У вас пока нет заказов. Откройте витрину KamilPay, чтобы сделать первую покупку!');
+      return ctx.reply('У вас пока нет заказов. Откройте витрину KämilPay, чтобы сделать первую покупку!');
     }
 
     const lines = rows.map((o) => {
@@ -119,7 +119,7 @@ export function createTelegramBot() {
     const usersCount = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
 
     const msg = [
-      `📊 <b>KamilPay — Сводка администратора</b>`,
+      `📊 <b>KämilPay — Сводка администратора</b>`,
       ``,
       `👥 Пользователей: <b>${usersCount}</b>`,
       `📦 Заказов всего / выполнено: <b>${stats.total_orders} / ${stats.delivered_orders || 0}</b>`,

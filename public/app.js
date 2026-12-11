@@ -716,7 +716,7 @@
       body.innerHTML = `
         <div class="receipt-status-banner delivered">
           <span class="receipt-status-title">Заказ успешно выполнен</span>
-          <span class="receipt-status-sub">Выдано поставщиком ${escapeHtml(order.supplier_name || 'KamilPay')}</span>
+          <span class="receipt-status-sub">Выдано поставщиком ${escapeHtml(order.supplier_name || 'KämilPay')}</span>
         </div>
         ${codeBlock}
         <div class="receipt-details">

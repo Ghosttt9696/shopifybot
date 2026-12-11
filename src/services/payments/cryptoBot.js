@@ -53,7 +53,7 @@ export const cryptoBotPayment = {
       body: JSON.stringify({
         asset,
         amount: String(amount),
-        description: `KamilPay: ${product.title} — ${sku.label} (${order.id})`,
+        description: `KämilPay: ${product.title} — ${sku.label} (${order.id})`,
         payload: JSON.stringify({ orderId: order.id, userId: order.user_id }),
         paid_btn_name: 'openBot',
         paid_btn_url: `https://t.me/${config.telegram.botUsername}`,

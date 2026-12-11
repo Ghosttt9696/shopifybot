@@ -52,8 +52,8 @@ const isDirectExecution = process.argv[1] && process.argv[1].endsWith('server.js
 if (isDirectExecution) {
   const app = createApp();
   const server = app.listen(config.port, '0.0.0.0', () => {
-    console.log(`[KamilPay] Server listening on http://localhost:${config.port}`);
-    console.log(`[KamilPay] Supplier mode: ${config.supplier.mode} | Demo auth: ${config.telegram.allowDemoAuth}`);
+    console.log(`[KämilPay] Server listening on http://localhost:${config.port}`);
+    console.log(`[KämilPay] Supplier mode: ${config.supplier.mode} | Demo auth: ${config.telegram.allowDemoAuth}`);
   });
 
   let botInstance = null;
@@ -62,11 +62,11 @@ if (isDirectExecution) {
       botInstance = b;
     })
     .catch((err) => {
-      console.error('[KamilPay] Bot failed to start:', err.message);
+      console.error('[KämilPay] Bot failed to start:', err.message);
     });
 
   const shutdown = () => {
-    console.log('[KamilPay] Shutting down gracefully...');
+    console.log('[KämilPay] Shutting down gracefully...');
     if (botInstance) {
       botInstance.stop();
     }

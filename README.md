@@ -1,4 +1,4 @@
-# KamilPay — Telegram Mini App для пополнения игр и подарочных карт
+# KämilPay — Telegram Mini App для пополнения игр и подарочных карт
 
 Полноценный рабочий MVP агрегатора цифровых товаров в Telegram: витрина Telegram Mini App, REST API, база данных SQLite, бот на `grammY`, платежи **Telegram Stars (XTR)**, **CryptoBot (USDT / TON)** и **Демо-кошелёк**, адаптер поставщиков (**Sandbox** + готовый клиент **Reloadly API**), реферальная CPA-программа и админ-панель управления наценкой.
 
