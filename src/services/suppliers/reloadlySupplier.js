@@ -68,8 +68,8 @@ export const reloadlySupplier = {
         quantity: 1,
         unitPrice: sku.face_value,
         customIdentifier: order.id,
-        senderName: 'DropKey Store',
-        recipientEmail: targetPayload.email || `order-${order.id}@dropkey.local`,
+        senderName: 'KamilPay Store',
+        recipientEmail: targetPayload.email || `order-${order.id}@kamilpay.local`,
       }),
     });
 

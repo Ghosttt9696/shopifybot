@@ -1,7 +1,7 @@
 {
-  "name": "dropkey-tma",
+  "name": "kamilpay-tma",
   "version": "1.0.0",
-  "description": "DropKey — Telegram Mini App aggregator for game account top-ups and digital gift cards",
+  "description": "KamilPay — Telegram Mini App aggregator for game account top-ups and digital gift cards",
   "type": "module",
   "main": "src/server.js",
   "scripts": {

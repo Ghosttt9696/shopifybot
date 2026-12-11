@@ -21,12 +21,12 @@ export const config = {
   rootDir: ROOT_DIR,
   port: Number(process.env.PORT || 3000),
   nodeEnv: process.env.NODE_ENV || 'development',
-  dbPath: path.resolve(ROOT_DIR, process.env.DATABASE_PATH || './data/dropkey.sqlite'),
+  dbPath: path.resolve(ROOT_DIR, process.env.DATABASE_PATH || './data/kamilpay.sqlite'),
   webappUrl: process.env.WEBAPP_URL || `http://localhost:${process.env.PORT || 3000}`,
 
   telegram: {
     botToken: (process.env.BOT_TOKEN || '').trim(),
-    botUsername: (process.env.BOT_USERNAME || 'dropkey_demo_bot').replace(/^@/, ''),
+    botUsername: (process.env.BOT_USERNAME || 'kamilpay_demo_bot').replace(/^@/, ''),
     adminIds: parseAdminIds(process.env.ADMIN_IDS),
     allowDemoAuth: process.env.ALLOW_DEMO_AUTH !== 'false',
   },

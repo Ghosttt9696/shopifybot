@@ -27,7 +27,7 @@ export function createApp() {
   app.get('/health', (_req, res) => {
     res.json({
       ok: true,
-      service: 'dropkey-tma',
+      service: 'kamilpay-tma',
       supplierMode: config.supplier.mode,
       botConfigured: Boolean(config.telegram.botToken),
       cryptoBotConfigured: Boolean(config.cryptoBot.token),
@@ -52,8 +52,8 @@ const isDirectExecution = process.argv[1] && process.argv[1].endsWith('server.js
 if (isDirectExecution) {
   const app = createApp();
   const server = app.listen(config.port, '0.0.0.0', () => {
-    console.log(`[DropKey] Server listening on http://localhost:${config.port}`);
-    console.log(`[DropKey] Supplier mode: ${config.supplier.mode} | Demo auth: ${config.telegram.allowDemoAuth}`);
+    console.log(`[KamilPay] Server listening on http://localhost:${config.port}`);
+    console.log(`[KamilPay] Supplier mode: ${config.supplier.mode} | Demo auth: ${config.telegram.allowDemoAuth}`);
   });
 
   let botInstance = null;
@@ -62,11 +62,11 @@ if (isDirectExecution) {
       botInstance = b;
     })
     .catch((err) => {
-      console.error('[DropKey] Bot failed to start:', err.message);
+      console.error('[KamilPay] Bot failed to start:', err.message);
     });
 
   const shutdown = () => {
-    console.log('[DropKey] Shutting down gracefully...');
+    console.log('[KamilPay] Shutting down gracefully...');
     if (botInstance) {
       botInstance.stop();
     }

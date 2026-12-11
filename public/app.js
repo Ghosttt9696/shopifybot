@@ -63,7 +63,7 @@
     }
     if (persist) {
       try {
-        localStorage.setItem('dropkey_theme', theme);
+        localStorage.setItem('kamilpay_theme', theme);
       } catch {
         // ignore
       }
@@ -73,7 +73,7 @@
   function initTheme() {
     let saved = null;
     try {
-      saved = localStorage.getItem('dropkey_theme');
+      saved = localStorage.getItem('kamilpay_theme');
     } catch {
       // ignore
     }
@@ -716,7 +716,7 @@
       body.innerHTML = `
         <div class="receipt-status-banner delivered">
           <span class="receipt-status-title">Заказ успешно выполнен</span>
-          <span class="receipt-status-sub">Выдано поставщиком ${escapeHtml(order.supplier_name || 'DropKey')}</span>
+          <span class="receipt-status-sub">Выдано поставщиком ${escapeHtml(order.supplier_name || 'KamilPay')}</span>
         </div>
         ${codeBlock}
         <div class="receipt-details">

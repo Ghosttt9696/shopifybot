@@ -18,7 +18,7 @@ function generateOrderId() {
     now.getUTCDate()
   ).padStart(2, '0')}`;
   const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
-  return `DK-${ymd}-${suffix}`;
+  return `KP-${ymd}-${suffix}`;
 }
 
 export function hydrateProduct(db, productRow) {

@@ -27,7 +27,7 @@ export const telegramStarsPayment = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title: `${product.title} — ${sku.label}`,
-        description: `Заказ ${order.id}. Моментальная цифровая доставка в DropKey.`,
+        description: `Заказ ${order.id}. Моментальная цифровая доставка в KamilPay.`,
         payload: JSON.stringify({ orderId: order.id, userId: order.user_id }),
         provider_token: '',
         currency: 'XTR',

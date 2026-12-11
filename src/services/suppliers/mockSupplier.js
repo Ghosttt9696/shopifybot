@@ -32,7 +32,7 @@ function generateFormattedCode(productId) {
  * Simulates real digital code issuance or direct account top-up fulfillment.
  */
 export const mockSupplier = {
-  name: 'dropkey-sandbox-inventory',
+  name: 'kamilpay-sandbox-inventory',
 
   async fulfillOrder({ order, product, sku, targetPayload }) {
     const txId = `SUP-${Date.now().toString(36).toUpperCase()}-${randomAlnum(4)}`;

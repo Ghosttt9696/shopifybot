@@ -40,7 +40,7 @@ async function jsonReq(path, options = {}) {
   return { status: res.status, body };
 }
 
-describe('DropKey MVP — Security, Storefront, Checkout, Referrals & Admin', () => {
+describe('KamilPay MVP — Security, Storefront, Checkout, Referrals & Admin', () => {
   it('validates Telegram WebApp initData HMAC-SHA256 signatures accurately', () => {
     const botToken = '123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11';
     const userJson = JSON.stringify({ id: 777001, first_name: 'Ivan', username: 'ivan_tg' });
