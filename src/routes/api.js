@@ -18,7 +18,6 @@ import {
 import { calculateQuote, round2 } from '../services/pricing.js';
 import {
   createOrder,
-  completePaymentAndFulfill,
   hydrateOrder,
   hydrateProduct,
   validatePromoCode,
@@ -29,6 +28,7 @@ import {
   completeBalanceTopup,
   transferReferralToBalance,
 } from '../services/walletService.js';
+import { getFxRates, updateFxRates } from '../services/settingsService.js';
 import { telegramStarsPayment } from '../services/payments/telegramStars.js';
 import { usdtGatewayPayment } from '../services/payments/usdtGateway.js';
 import { cryptoBotPayment } from '../services/payments/cryptoBot.js';
@@ -165,7 +165,7 @@ apiRouter.get('/bootstrap', (req, res) => {
     authMode: req.authMode,
     user: serializeUser(db, req.user),
     meta: {
-      fx: config.fx,
+      fx: getFxRates(db),
       referralBonusPct: Math.round(config.referralBonusRate * 100),
       supplierName: getActiveSupplier().name,
       gateways: {
@@ -258,7 +258,7 @@ apiRouter.get('/quote', handleQuote);
 apiRouter.post('/quote', handleQuote);
 
 /**
- * Create a new order and initiate payment (Telegram Stars / USDT Gateway / CryptoBot).
+ * Create a new order paid from the user's internal USD balance.
  */
 apiRouter.post('/orders', requireAuthMiddleware, async (req, res) => {
   try {
@@ -268,44 +268,11 @@ apiRouter.post('/orders', requireAuthMiddleware, async (req, res) => {
       productId,
       skuId,
       targetPayload,
-      paymentMethod: paymentMethod || 'stars',
+      paymentMethod: paymentMethod || 'balance',
       promoCode: promoCode || null,
     });
 
     res.status(201).json(result);
-  } catch (err) {
-    res.status(err.statusCode || 500).json({ error: err.message });
-  }
-});
-
-/**
- * Sandbox payment completion endpoint (only allowed for sandbox invoices when live gateway token is absent).
- */
-apiRouter.post('/orders/:orderId/simulate-pay', requireAuthMiddleware, async (req, res) => {
-  try {
-    const db = getDb();
-    const order = db
-      .prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?')
-      .get(req.params.orderId, req.user.telegram_id);
-
-    if (!order) {
-      return res.status(404).json({ error: 'Заказ не найден' });
-    }
-
-    const extId = String(order.external_payment_id || '');
-    const isSandboxInvoice =
-      extId.startsWith('stars_sim_') ||
-      extId.startsWith('usdt_sim_') ||
-      extId.startsWith('cb_sim_');
-
-    if (!isSandboxInvoice) {
-      return res.status(403).json({
-        error: 'Симуляция доступна только для тестовых инвойсов без подключённого боевого токена.',
-      });
-    }
-
-    const deliveredOrder = await completePaymentAndFulfill(order.id, order.external_payment_id);
-    res.json({ order: deliveredOrder });
   } catch (err) {
     res.status(err.statusCode || 500).json({ error: err.message });
   }
@@ -342,19 +309,25 @@ apiRouter.get('/orders/:orderId', requireAuthMiddleware, (req, res) => {
  */
 apiRouter.get('/wallet', requireAuthMiddleware, (req, res) => {
   const db = getDb();
-  res.json(getWalletSummary(db, req.user.telegram_id));
+  res.json({
+    ...getWalletSummary(db, req.user.telegram_id),
+    fx: getFxRates(db),
+  });
 });
 
 /**
  * Wallet: Initiate balance top-up via Telegram Stars, USDT Gateway, or CryptoBot.
+ * Converts source currency (e.g. 100 Stars) into USD balance at the owner's configured rate.
  */
 apiRouter.post('/wallet/topup', requireAuthMiddleware, async (req, res) => {
   try {
-    const { amountUsd, paymentMethod } = req.body || {};
+    const { paymentMethod, payAmount, starsAmount, amountUsd } = req.body || {};
     const result = await createBalanceTopup({
       user: req.user,
-      amountUsd,
       paymentMethod: paymentMethod || 'stars',
+      payAmount,
+      starsAmount,
+      amountUsd,
     });
     res.status(201).json(result);
   } catch (err) {
@@ -409,7 +382,7 @@ apiRouter.post('/wallet/transfer-referral', requireAuthMiddleware, (req, res) =>
 });
 
 /**
- * Admin: Storefront analytics (GMV, net profit, conversion, margin settings).
+ * Admin: Storefront analytics (GMV, net profit, conversion, margin settings, FX rates).
  */
 apiRouter.get('/admin/stats', requireAdminMiddleware, (req, res) => {
   const db = getDb();
@@ -454,9 +427,24 @@ apiRouter.get('/admin/stats', requireAdminMiddleware, (req, res) => {
         totals.gmv_usd > 0 ? round2(((totals.net_profit_usd || 0) / totals.gmv_usd) * 100) : 0,
       users_count: usersCount,
     },
+    fx: getFxRates(db),
     products,
     recentOrders,
   });
+});
+
+/**
+ * Admin: Live exchange rates editor (Stars -> $, USDT -> $, USD -> RUB).
+ */
+apiRouter.patch('/admin/settings/rates', requireAdminMiddleware, (req, res) => {
+  try {
+    const db = getDb();
+    const { XTR, USDT, RUB } = req.body || {};
+    const fx = updateFxRates(db, { XTR, USDT, RUB });
+    res.json({ fx });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
 });
 
 /**

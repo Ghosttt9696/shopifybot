@@ -151,6 +151,12 @@ export function initSchema(db) {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_skus_product ON skus(product_id, sort_order);
     CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_orders_external_pay ON orders(external_payment_id);

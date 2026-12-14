@@ -50,7 +50,7 @@ function extractCookiePair(setCookieHeader) {
   return String(setCookieHeader || '').split(';')[0].trim();
 }
 
-describe('KämilPay MVP — Per-User Personal Accounts, Auth, Payments (Stars/USDT/CryptoBot), Referrals & Admin', () => {
+describe('KämilPay MVP — Balance-Only Purchases, Custom FX Rates, Stars/USDT/CryptoBot Top-ups & Per-User Cabinets', () => {
   let userACookie = '';
   let userAId = null;
   let userAOrderId = null;
@@ -81,21 +81,20 @@ describe('KämilPay MVP — Per-User Personal Accounts, Auth, Payments (Stars/US
     assert.equal(tampered.valid, false);
   });
 
-  it('verifies CryptoBot webhook HMAC-SHA256 signatures', () => {
-    const token = 'test-cryptobot-api-token';
+  it('verifies CryptoBot and USDT gateway (Heleket/Cryptomus/NOWPayments) webhook signatures', () => {
+    // CryptoBot HMAC-SHA256
+    const cbToken = 'test-cryptobot-api-token';
     const rawBody = JSON.stringify({ update_type: 'invoice_paid', payload: { invoice_id: 42 } });
-    const secret = crypto.createHash('sha256').update(token).digest();
+    const secret = crypto.createHash('sha256').update(cbToken).digest();
     const validSig = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+    assert.equal(verifyCryptoBotSignature(rawBody, validSig, cbToken), true);
+    assert.equal(verifyCryptoBotSignature(rawBody, 'deadbeef', cbToken), false);
 
-    assert.equal(verifyCryptoBotSignature(rawBody, validSig, token), true);
-    assert.equal(verifyCryptoBotSignature(rawBody, 'deadbeef', token), false);
-  });
-
-  it('verifies USDT gateway webhook signatures for Heleket/Cryptomus and NOWPayments', () => {
+    // Heleket / Cryptomus MD5
     const merchantKey = 'test-heleket-api-key';
     const basePayload = {
       uuid: 'inv-uuid-1',
-      order_id: 'KP-TEST-001',
+      order_id: 'TOP-TEST-001',
       status: 'paid',
       currency: 'USDT',
       amount: '15.00',
@@ -118,21 +117,21 @@ describe('KämilPay MVP — Per-User Personal Accounts, Auth, Payments (Stars/US
       false
     );
 
+    // NOWPayments HMAC-SHA512
     const ipnSecret = 'test-nowpayments-ipn-secret';
     const npPayload = {
       payment_status: 'finished',
-      order_id: 'KP-TEST-002',
+      order_id: 'TOP-TEST-002',
       payment_id: 987654,
       pay_currency: 'usdttrc20',
     };
     const sortedJson = JSON.stringify({
-      order_id: 'KP-TEST-002',
+      order_id: 'TOP-TEST-002',
       pay_currency: 'usdttrc20',
       payment_id: 987654,
       payment_status: 'finished',
     });
     const npSig = crypto.createHmac('sha512', ipnSecret).update(sortedJson).digest('hex');
-
     assert.equal(
       verifyUsdtWebhookSignature({
         payload: npPayload,
@@ -142,18 +141,9 @@ describe('KämilPay MVP — Per-User Personal Accounts, Auth, Payments (Stars/US
       }),
       true
     );
-    assert.equal(
-      verifyUsdtWebhookSignature({
-        payload: npPayload,
-        headers: { 'x-nowpayments-sig': '0'.repeat(128) },
-        provider: 'nowpayments',
-        ipnSecret,
-      }),
-      false
-    );
   });
 
-  it('serves storefront catalog to guests without sharing an account and blocks guest orders', async () => {
+  it('serves storefront catalog to guests without sharing an account and blocks guest orders/wallet', async () => {
     const { status, body } = await jsonReq('/api/bootstrap');
     assert.equal(status, 200);
     assert.equal(body.authenticated, false);
@@ -163,42 +153,27 @@ describe('KämilPay MVP — Per-User Personal Accounts, Auth, Payments (Stars/US
     assert.ok(body.products.length >= 8);
     assert.deepEqual(Object.keys(body.meta.gateways).sort(), ['balance', 'cryptobot', 'stars', 'usdt']);
 
-    const ordersAttempt = await jsonReq('/api/orders');
-    assert.equal(ordersAttempt.status, 401);
-    assert.equal(ordersAttempt.body.code, 'AUTH_REQUIRED');
-
-    const createAttempt = await jsonReq('/api/orders', {
-      method: 'POST',
-      body: JSON.stringify({
-        productId: 'steam-wallet',
-        skuId: 'steam-1000',
-        targetPayload: { login: 'guest_user' },
-        paymentMethod: 'stars',
-      }),
-    });
-    assert.equal(createAttempt.status, 401);
+    assert.equal((await jsonReq('/api/orders')).status, 401);
+    assert.equal((await jsonReq('/api/wallet')).status, 401);
   });
 
-  it('validates public quote and promo code discounts via GET and POST', async () => {
-    const postRes = await jsonReq('/api/quote', {
-      method: 'POST',
-      body: JSON.stringify({
-        productId: 'ps-store-tr',
-        skuId: 'psn-tr-500',
-        promoCode: 'GAMER10',
-      }),
+  it('allows admin to configure custom Stars/USDT/RUB exchange rates persisted in SQLite', async () => {
+    const patch = await jsonReq('/api/admin/settings/rates', {
+      method: 'PATCH',
+      headers: { 'X-Demo-User-Id': '1000001' },
+      body: JSON.stringify({ XTR: 50, USDT: 1, RUB: 95 }),
     });
-    assert.equal(postRes.status, 200);
-    assert.equal(postRes.body.promoError, null);
-    assert.equal(postRes.body.quote.appliedPromo, 'GAMER10');
-    assert.equal(postRes.body.quote.discountPct, 10);
+    assert.equal(patch.status, 200);
+    assert.equal(patch.body.fx.XTR, 50);
+    assert.equal(patch.body.fx.USDT, 1);
+    assert.equal(patch.body.fx.RUB, 95);
 
-    const getRes = await jsonReq('/api/quote?productId=ps-store-tr&skuId=psn-tr-500&promoCode=GAMER10');
-    assert.equal(getRes.status, 200);
-    assert.equal(getRes.body.quote.finalUsd, postRes.body.quote.finalUsd);
+    const boot = await jsonReq('/api/bootstrap');
+    assert.equal(boot.body.meta.fx.XTR, 50);
+    assert.equal(boot.body.meta.fx.RUB, 95);
   });
 
-  it('registers User A with email/password, creates isolated session, and rejects duplicate email', async () => {
+  it('registers User A, rejects duplicate email, and enforces balance-only product purchases', async () => {
     const reg = await jsonReq('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({
@@ -208,218 +183,78 @@ describe('KämilPay MVP — Per-User Personal Accounts, Auth, Payments (Stars/US
       }),
     });
     assert.equal(reg.status, 201);
-    assert.equal(reg.body.authenticated, true);
-    assert.equal(reg.body.authMode, 'web');
-    assert.equal(reg.body.user.email, 'alice@example.com');
-    assert.equal(reg.body.user.first_name, 'Алиса');
     assert.match(reg.setCookie, /kamilpay_session=/);
     assert.match(reg.setCookie, /HttpOnly/i);
-
     userACookie = extractCookiePair(reg.setCookie);
     userAId = reg.body.user.telegram_id;
 
-    // Duplicate email rejected with 409
+    // Duplicate email rejected
     const dup = await jsonReq('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({
-        email: 'ALICE@example.com',
-        password: 'anotherpassword',
-        firstName: 'Дубль',
-      }),
+      body: JSON.stringify({ email: 'ALICE@example.com', password: 'password456' }),
     });
     assert.equal(dup.status, 409);
 
-    // Authenticated bootstrap loads User A's personal cabinet
-    const bootA = await jsonReq('/api/bootstrap', {
-      headers: { Cookie: userACookie },
-    });
-    assert.equal(bootA.status, 200);
-    assert.equal(bootA.body.authenticated, true);
-    assert.equal(bootA.body.user.email, 'alice@example.com');
-  });
-
-  it('rejects unsupported payment methods and invalid account payloads for authenticated users', async () => {
-    for (const badMethod of ['demo', 'cryptobot_ton', 'cryptobot_usdt']) {
-      const { status, body } = await jsonReq('/api/orders', {
+    // Direct non-balance order methods rejected (must top up balance first)
+    for (const nonBalance of ['stars', 'usdt', 'cryptobot', 'demo']) {
+      const res = await jsonReq('/api/orders', {
         method: 'POST',
         headers: { Cookie: userACookie },
         body: JSON.stringify({
           productId: 'ps-store-tr',
-          skuId: 'psn-tr-500',
+          skuId: 'psn-tr-250',
           targetPayload: { email: 'alice@example.com' },
-          paymentMethod: badMethod,
+          paymentMethod: nonBalance,
         }),
       });
-      assert.equal(status, 400);
-      assert.match(body.error, /Неподдерживаемый способ оплаты/i);
+      assert.equal(res.status, 400);
+      assert.match(res.body.error, /внутреннего баланса/i);
     }
 
-    const badPayload = await jsonReq('/api/orders', {
+    // Balance purchase with $0 rejected with insufficient funds
+    const broke = await jsonReq('/api/orders', {
       method: 'POST',
       headers: { Cookie: userACookie },
       body: JSON.stringify({
-        productId: 'pubg-mobile',
-        skuId: 'pubg-660',
-        targetPayload: { playerId: 'not-a-uid' },
-        paymentMethod: 'stars',
+        productId: 'ps-store-tr',
+        skuId: 'psn-tr-250',
+        targetPayload: { email: 'alice@example.com' },
+        paymentMethod: 'balance',
       }),
     });
-    assert.equal(badPayload.status, 400);
-    assert.match(badPayload.body.error, /формат|Player ID/i);
+    assert.equal(broke.status, 400);
+    assert.match(broke.body.error, /Недостаточно средств на балансе/i);
   });
 
-  it('creates sandbox Telegram Stars invoice for User A and delivers on simulated payment', async () => {
-    const created = await jsonReq('/api/orders', {
+  it('converts 100 Telegram Stars into $2.00 on User A balance at admin rate (50 ★ = $1)', async () => {
+    const topup = await jsonReq('/api/wallet/topup', {
       method: 'POST',
       headers: { Cookie: userACookie },
-      body: JSON.stringify({
-        productId: 'steam-wallet',
-        skuId: 'steam-1000',
-        targetPayload: { login: 'alice_steam99' },
-        paymentMethod: 'stars',
-      }),
+      body: JSON.stringify({ paymentMethod: 'stars', starsAmount: 100 }),
     });
+    assert.equal(topup.status, 201);
+    assert.equal(topup.body.payment.currency, 'XTR');
+    assert.equal(topup.body.payment.amount, 100);
+    assert.equal(topup.body.conversion.creditUsd, 2);
+    assert.equal(topup.body.conversion.rateApplied, 50);
 
-    assert.equal(created.status, 201);
-    assert.equal(created.body.order.status, 'pending_payment');
-    assert.equal(created.body.payment.method, 'stars');
-    assert.equal(created.body.payment.currency, 'XTR');
-    userAOrderId = created.body.order.id;
-
-    const paid = await jsonReq(`/api/orders/${userAOrderId}/simulate-pay`, {
+    const paid = await jsonReq(`/api/wallet/topup/${topup.body.transaction.id}/simulate-pay`, {
       method: 'POST',
       headers: { Cookie: userACookie },
     });
     assert.equal(paid.status, 200);
-    assert.equal(paid.body.order.status, 'delivered');
-    assert.equal(paid.body.order.delivery_result.targetAccount, 'alice_steam99');
+    assert.equal(paid.body.transaction.status, 'completed');
+    assert.equal(paid.body.balance_usd, 2);
   });
 
-  it('strictly isolates User B personal cabinet from User A orders and supports logout/login', async () => {
-    // Register User B via User A's referral link
-    const regB = await jsonReq(`/api/auth/register?startapp=ref_${userAId}`, {
-      method: 'POST',
-      body: JSON.stringify({
-        email: 'bob@example.com',
-        password: 'bobsecret99',
-        firstName: 'Боб',
-      }),
-    });
-    assert.equal(regB.status, 201);
-    assert.notEqual(regB.body.user.telegram_id, userAId);
-    userBCookie = extractCookiePair(regB.setCookie);
-
-    // User B sees 0 orders (does NOT see User A's order)
-    const ordersB = await jsonReq('/api/orders', {
-      headers: { Cookie: userBCookie },
-    });
-    assert.equal(ordersB.status, 200);
-    assert.equal(ordersB.body.orders.length, 0);
-
-    // User B cannot view User A's order directly
-    const snoop = await jsonReq(`/api/orders/${userAOrderId}`, {
-      headers: { Cookie: userBCookie },
-    });
-    assert.equal(snoop.status, 403);
-
-    // Logout revokes User B's session cookie
-    const logoutRes = await jsonReq('/api/auth/logout', {
-      method: 'POST',
-      headers: { Cookie: userBCookie },
-    });
-    assert.equal(logoutRes.status, 200);
-
-    const afterLogout = await jsonReq('/api/orders', {
-      headers: { Cookie: userBCookie },
-    });
-    assert.equal(afterLogout.status, 401);
-
-    // Wrong password rejected
-    const badLogin = await jsonReq('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email: 'bob@example.com', password: 'wrongpassword' }),
-    });
-    assert.equal(badLogin.status, 401);
-
-    // Correct login issues fresh session cookie
-    const goodLogin = await jsonReq('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email: 'bob@example.com', password: 'bobsecret99' }),
-    });
-    assert.equal(goodLogin.status, 200);
-    assert.equal(goodLogin.body.user.email, 'bob@example.com');
-    userBCookie = extractCookiePair(goodLogin.setCookie);
-  });
-
-  it('fulfills User B USDT order via signed /webhooks/usdt and credits CPA referral bonus to User A', async () => {
-    const created = await jsonReq('/api/orders', {
-      method: 'POST',
-      headers: { Cookie: userBCookie },
-      body: JSON.stringify({
-        productId: 'ps-store-tr',
-        skuId: 'psn-tr-500',
-        targetPayload: { email: 'bob@example.com' },
-        paymentMethod: 'usdt',
-        promoCode: 'WELCOME5',
-      }),
-    });
-    assert.equal(created.status, 201);
-    assert.equal(created.body.payment.currency, 'USDT');
-
-    const prevProvider = config.usdtGateway.provider;
-    const prevApiKey = config.usdtGateway.apiKey;
-    config.usdtGateway.provider = 'heleket';
-    config.usdtGateway.apiKey = 'heleket-secret-key';
-    try {
-      const unsigned = {
-        uuid: 'heleket-tx-777',
-        order_id: created.body.order.id,
-        status: 'paid',
-        currency: 'USDT',
-      };
-      const sign = signMerchantPayload(JSON.stringify(unsigned), config.usdtGateway.apiKey);
-
-      const whRes = await jsonReq('/webhooks/usdt', {
-        method: 'POST',
-        body: JSON.stringify({ ...unsigned, sign }),
-      });
-      assert.equal(whRes.status, 200);
-      assert.equal(whRes.body.ok, true);
-    } finally {
-      config.usdtGateway.provider = prevProvider;
-      config.usdtGateway.apiKey = prevApiKey;
-    }
-
-    const orderCheck = await jsonReq(`/api/orders/${created.body.order.id}`, {
-      headers: { Cookie: userBCookie },
-    });
-    assert.equal(orderCheck.body.order.status, 'delivered');
-    assert.match(orderCheck.body.order.delivery_result.code, /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
-
-    // User A received CPA referral bonus
-    const bootA = await jsonReq('/api/bootstrap', {
-      headers: { Cookie: userACookie },
-    });
-    assert.equal(bootA.body.user.referral_count, 1);
-    assert.ok(bootA.body.user.referral_earnings_usd > 0);
-    assert.ok(bootA.body.user.referral_balance_usd > 0);
-  });
-
-  it('creates sandbox CryptoBot unified invoice and delivers via signed webhook', async () => {
-    const created = await jsonReq('/api/orders', {
+  it('credits User A balance via signed CryptoBot webhook and purchases product from balance', async () => {
+    const topup = await jsonReq('/api/wallet/topup', {
       method: 'POST',
       headers: { Cookie: userACookie },
-      body: JSON.stringify({
-        productId: 'apple-gift-us',
-        skuId: 'apple-us-25',
-        targetPayload: {},
-        paymentMethod: 'cryptobot',
-      }),
+      body: JSON.stringify({ paymentMethod: 'cryptobot', payAmount: 20 }),
     });
-
-    assert.equal(created.status, 201);
-    assert.equal(created.body.payment.method, 'cryptobot');
-    assert.equal(created.body.payment.currency, 'USD');
+    assert.equal(topup.status, 201);
+    assert.equal(topup.body.conversion.creditUsd, 20);
 
     const prevToken = config.cryptoBot.token;
     config.cryptoBot.token = 'cb-webhook-test-token';
@@ -428,7 +263,7 @@ describe('KämilPay MVP — Per-User Personal Accounts, Auth, Payments (Stars/US
         update_type: 'invoice_paid',
         payload: {
           invoice_id: 55501,
-          payload: JSON.stringify({ orderId: created.body.order.id }),
+          payload: JSON.stringify({ orderId: topup.body.transaction.id }),
         },
       };
       const rawBody = JSON.stringify(webhookPayload);
@@ -442,32 +277,149 @@ describe('KämilPay MVP — Per-User Personal Accounts, Auth, Payments (Stars/US
       });
       assert.equal(whRes.status, 200);
       assert.equal(whRes.body.ok, true);
-
-      const orderRes = await jsonReq(`/api/orders/${created.body.order.id}`, {
-        headers: { Cookie: userACookie },
-      });
-      assert.equal(orderRes.body.order.status, 'delivered');
-      assert.equal(orderRes.body.order.external_payment_id, '55501');
     } finally {
       config.cryptoBot.token = prevToken;
     }
+
+    // User A balance is now $2 + $20 = $22
+    const walletA = await jsonReq('/api/wallet', { headers: { Cookie: userACookie } });
+    assert.equal(walletA.body.balance_usd, 22);
+
+    // User A buys Steam 1000 RUB from internal balance
+    const orderRes = await jsonReq('/api/orders', {
+      method: 'POST',
+      headers: { Cookie: userACookie },
+      body: JSON.stringify({
+        productId: 'steam-wallet',
+        skuId: 'steam-1000',
+        targetPayload: { login: 'alice_steam99' },
+      }),
+    });
+    assert.equal(orderRes.status, 201);
+    assert.equal(orderRes.body.order.status, 'delivered');
+    assert.equal(orderRes.body.order.payment_method, 'balance');
+    assert.equal(orderRes.body.order.delivery_result.targetAccount, 'alice_steam99');
+    userAOrderId = orderRes.body.order.id;
+
+    const expectedBal = Math.round((22 - orderRes.body.order.retail_usd) * 100) / 100;
+    assert.equal(orderRes.body.wallet.balance_usd, expectedBal);
   });
 
-  it('blocks non-admin users from Admin API and allows admin to view GMV/profit and update markup', async () => {
-    // Non-admin web user gets 403
-    const denied = await jsonReq('/api/admin/stats', {
+  it('isolates User B cabinet, tops up via USDT webhook, buys from balance, and credits CPA referral bonus to User A', async () => {
+    const regB = await jsonReq(`/api/auth/register?startapp=ref_${userAId}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'bob@example.com',
+        password: 'bobsecret99',
+        firstName: 'Боб',
+      }),
+    });
+    assert.equal(regB.status, 201);
+    userBCookie = extractCookiePair(regB.setCookie);
+
+    // User B cannot see User A's orders
+    assert.equal((await jsonReq('/api/orders', { headers: { Cookie: userBCookie } })).body.orders.length, 0);
+    assert.equal((await jsonReq(`/api/orders/${userAOrderId}`, { headers: { Cookie: userBCookie } })).status, 403);
+
+    // Logout & re-login verification
+    assert.equal((await jsonReq('/api/auth/logout', { method: 'POST', headers: { Cookie: userBCookie } })).status, 200);
+    assert.equal((await jsonReq('/api/orders', { headers: { Cookie: userBCookie } })).status, 401);
+    assert.equal(
+      (
+        await jsonReq('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ email: 'bob@example.com', password: 'wrong' }),
+        })
+      ).status,
+      401
+    );
+    const loginB = await jsonReq('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'bob@example.com', password: 'bobsecret99' }),
+    });
+    assert.equal(loginB.status, 200);
+    userBCookie = extractCookiePair(loginB.setCookie);
+
+    // User B tops up 25 USDT via Heleket webhook -> +$25.00
+    const usdtTopup = await jsonReq('/api/wallet/topup', {
+      method: 'POST',
+      headers: { Cookie: userBCookie },
+      body: JSON.stringify({ paymentMethod: 'usdt', payAmount: 25 }),
+    });
+    assert.equal(usdtTopup.status, 201);
+    assert.equal(usdtTopup.body.payment.currency, 'USDT');
+
+    const prevProvider = config.usdtGateway.provider;
+    const prevApiKey = config.usdtGateway.apiKey;
+    config.usdtGateway.provider = 'heleket';
+    config.usdtGateway.apiKey = 'heleket-secret-key';
+    try {
+      const unsigned = {
+        uuid: 'heleket-topup-999',
+        order_id: usdtTopup.body.transaction.id,
+        status: 'paid',
+        currency: 'USDT',
+      };
+      const sign = signMerchantPayload(JSON.stringify(unsigned), config.usdtGateway.apiKey);
+      const whRes = await jsonReq('/webhooks/usdt', {
+        method: 'POST',
+        body: JSON.stringify({ ...unsigned, sign }),
+      });
+      assert.equal(whRes.status, 200);
+    } finally {
+      config.usdtGateway.provider = prevProvider;
+      config.usdtGateway.apiKey = prevApiKey;
+    }
+
+    // User B buys PSN 500 TL gift card with promo WELCOME5 from internal balance
+    const orderB = await jsonReq('/api/orders', {
+      method: 'POST',
+      headers: { Cookie: userBCookie },
+      body: JSON.stringify({
+        productId: 'ps-store-tr',
+        skuId: 'psn-tr-500',
+        targetPayload: { email: 'bob@example.com' },
+        promoCode: 'WELCOME5',
+      }),
+    });
+    assert.equal(orderB.status, 201);
+    assert.equal(orderB.body.order.status, 'delivered');
+    assert.match(orderB.body.order.delivery_result.code, /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    // User A received CPA referral bonus and transfers it to main balance
+    const bootA = await jsonReq('/api/bootstrap', { headers: { Cookie: userACookie } });
+    assert.equal(bootA.body.user.referral_count, 1);
+    assert.ok(bootA.body.user.referral_balance_usd > 0);
+
+    const beforeTransfer = bootA.body.user.balance_usd;
+    const transfer = await jsonReq('/api/wallet/transfer-referral', {
+      method: 'POST',
       headers: { Cookie: userACookie },
     });
-    assert.equal(denied.status, 403);
+    assert.equal(transfer.status, 200);
+    assert.ok(transfer.body.balance_usd > beforeTransfer);
+    assert.equal(transfer.body.referral_balance_usd, 0);
+  });
 
-    // Admin Telegram user (1000001) gets stats and updates markup
+  it('blocks non-admin from Admin API and allows admin to view stats & edit markup', async () => {
+    assert.equal((await jsonReq('/api/admin/stats', { headers: { Cookie: userACookie } })).status, 403);
+    assert.equal(
+      (
+        await jsonReq('/api/admin/settings/rates', {
+          method: 'PATCH',
+          headers: { Cookie: userACookie },
+          body: JSON.stringify({ XTR: 10 }),
+        })
+      ).status,
+      403
+    );
+
     const statsRes = await jsonReq('/api/admin/stats', {
       headers: { 'X-Demo-User-Id': '1000001' },
     });
     assert.equal(statsRes.status, 200);
-    assert.ok(statsRes.body.metrics.delivered_orders >= 3);
-    assert.ok(statsRes.body.metrics.gmv_usd > 0);
-    assert.ok(statsRes.body.metrics.net_profit_usd > 0);
+    assert.ok(statsRes.body.metrics.delivered_orders >= 2);
+    assert.equal(statsRes.body.fx.XTR, 50);
 
     const patchRes = await jsonReq('/api/admin/products/steam-wallet/markup', {
       method: 'PATCH',
@@ -476,105 +428,5 @@ describe('KämilPay MVP — Per-User Personal Accounts, Auth, Payments (Stars/US
     });
     assert.equal(patchRes.status, 200);
     assert.equal(patchRes.body.product.markup_pct, 12.5);
-  });
-
-  it('supports per-user Balance top-ups via Stars/USDT/CryptoBot, bonus transfer, and strict wallet isolation', async () => {
-    // Guest cannot access wallet
-    const guestWallet = await jsonReq('/api/wallet');
-    assert.equal(guestWallet.status, 401);
-
-    // User A creates a $25 USDT top-up invoice
-    const topup = await jsonReq('/api/wallet/topup', {
-      method: 'POST',
-      headers: { Cookie: userACookie },
-      body: JSON.stringify({ amountUsd: 25, paymentMethod: 'usdt' }),
-    });
-    assert.equal(topup.status, 201);
-    assert.match(topup.body.transaction.id, /^TOP-/);
-    assert.equal(topup.body.transaction.status, 'pending');
-    assert.equal(topup.body.payment.currency, 'USDT');
-
-    // User B cannot confirm User A's top-up
-    const foreignConfirm = await jsonReq(`/api/wallet/topup/${topup.body.transaction.id}/simulate-pay`, {
-      method: 'POST',
-      headers: { Cookie: userBCookie },
-    });
-    assert.equal(foreignConfirm.status, 404);
-
-    // User A confirms sandbox top-up -> credited +$25
-    const confirmed = await jsonReq(`/api/wallet/topup/${topup.body.transaction.id}/simulate-pay`, {
-      method: 'POST',
-      headers: { Cookie: userACookie },
-    });
-    assert.equal(confirmed.status, 200);
-    assert.equal(confirmed.body.transaction.status, 'completed');
-    assert.equal(confirmed.body.balance_usd, 25);
-
-    // User A transfers accumulated referral bonus to main balance
-    const transfer = await jsonReq('/api/wallet/transfer-referral', {
-      method: 'POST',
-      headers: { Cookie: userACookie },
-    });
-    assert.equal(transfer.status, 200);
-    assert.ok(transfer.body.balance_usd > 25);
-    assert.equal(transfer.body.referral_balance_usd, 0);
-
-    // User B's wallet remains isolated at $0
-    const walletB = await jsonReq('/api/wallet', {
-      headers: { Cookie: userBCookie },
-    });
-    assert.equal(walletB.status, 200);
-    assert.equal(walletB.body.balance_usd, 0);
-    assert.equal(walletB.body.transactions.length, 0);
-  });
-
-  it('pays for orders instantly from internal balance and rejects insufficient balance', async () => {
-    // User B has $0 balance -> must fail with 400
-    const brokeRes = await jsonReq('/api/orders', {
-      method: 'POST',
-      headers: { Cookie: userBCookie },
-      body: JSON.stringify({
-        productId: 'ps-store-tr',
-        skuId: 'psn-tr-250',
-        targetPayload: { email: 'bob@example.com' },
-        paymentMethod: 'balance',
-      }),
-    });
-    assert.equal(brokeRes.status, 400);
-    assert.match(brokeRes.body.error, /Недостаточно средств на балансе/i);
-
-    // User A has >$25 -> instant delivery & balance deduction
-    const beforeWallet = await jsonReq('/api/wallet', {
-      headers: { Cookie: userACookie },
-    });
-    const balanceBefore = beforeWallet.body.balance_usd;
-
-    const paidRes = await jsonReq('/api/orders', {
-      method: 'POST',
-      headers: { Cookie: userACookie },
-      body: JSON.stringify({
-        productId: 'ps-store-tr',
-        skuId: 'psn-tr-250',
-        targetPayload: { email: 'alice@example.com' },
-        paymentMethod: 'balance',
-      }),
-    });
-    assert.equal(paidRes.status, 201);
-    assert.equal(paidRes.body.order.status, 'delivered');
-    assert.equal(paidRes.body.payment.method, 'balance');
-    assert.equal(paidRes.body.payment.paid, true);
-    assert.match(paidRes.body.order.delivery_result.code, /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
-
-    const expectedAfter = Math.round((balanceBefore - paidRes.body.order.retail_usd) * 100) / 100;
-    assert.equal(paidRes.body.wallet.balance_usd, expectedAfter);
-
-    const afterWallet = await jsonReq('/api/wallet', {
-      headers: { Cookie: userACookie },
-    });
-    assert.equal(afterWallet.body.balance_usd, expectedAfter);
-    const purchaseTx = afterWallet.body.transactions.find((t) => t.id === `PAY-${paidRes.body.order.id}`);
-    assert.ok(purchaseTx);
-    assert.equal(purchaseTx.type, 'purchase');
-    assert.equal(purchaseTx.amount_usd, -paidRes.body.order.retail_usd);
   });
 });

@@ -1,4 +1,4 @@
-import { config } from '../config.js';
+import { getFxRates } from './settingsService.js';
 
 export function round2(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
@@ -8,13 +8,13 @@ export function round4(value) {
   return Math.round((Number(value) + Number.EPSILON) * 10000) / 10000;
 }
 
-export function convertFromUsd(usdAmount) {
+export function convertFromUsd(usdAmount, fx = getFxRates()) {
   const usd = round2(usdAmount);
   return {
     USD: usd,
-    RUB: Math.ceil(usd * config.fx.RUB),
-    XTR: Math.max(1, Math.ceil(usd * config.fx.XTR)),
-    USDT: usd,
+    RUB: Math.ceil(usd * fx.RUB),
+    XTR: Math.max(1, Math.ceil(usd * fx.XTR)),
+    USDT: round2(usd * fx.USDT),
   };
 }
 

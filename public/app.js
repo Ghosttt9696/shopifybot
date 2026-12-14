@@ -19,12 +19,12 @@
     // Auth form state
     authFormMode: { profile: 'login', modal: 'login' },
     // Balance top-up state
-    topupAmountUsd: 10,
+    topupPayAmount: 100,
     topupMethod: 'stars',
     // Checkout sheet state
     selectedProduct: null,
     selectedSku: null,
-    selectedPaymentMethod: 'stars',
+    selectedPaymentMethod: 'balance',
     appliedPromoCode: '',
     activeQuote: null,
     // Admin state
@@ -482,17 +482,51 @@
       .join('');
   }
 
-  function updateTopupPreview() {
-    const amount = Math.min(1000, Math.max(1, Number(state.topupAmountUsd || 10)));
-    const fx = state.meta?.fx || { RUB: 96.5, XTR: 52, USD: 1, USDT: 1 };
-    const xtr = Math.max(1, Math.ceil(amount * fx.XTR));
+  const TOPUP_PRESETS = {
+    stars: [50, 100, 250, 500],
+    usdt: [5, 10, 25, 50],
+    cryptobot: [5, 10, 25, 50],
+  };
 
-    const starsEl = document.getElementById('topupPriceStars');
-    const usdtEl = document.getElementById('topupPriceUsdt');
-    const cbEl = document.getElementById('topupPriceCryptoBot');
-    if (starsEl) starsEl.textContent = `${xtr} ★`;
-    if (usdtEl) usdtEl.textContent = `${amount.toFixed(2)} USDT`;
-    if (cbEl) cbEl.textContent = `$${amount.toFixed(2)}`;
+  function setTopupMethod(method, customPayAmount = null) {
+    state.topupMethod = method;
+    if (customPayAmount !== null && Number.isFinite(customPayAmount) && customPayAmount > 0) {
+      state.topupPayAmount = customPayAmount;
+    } else {
+      state.topupPayAmount = method === 'stars' ? 100 : 10;
+    }
+    const input = document.getElementById('topupAmountInput');
+    if (input) {
+      input.value = String(state.topupPayAmount);
+    }
+    updateTopupPreview();
+  }
+
+  function prefillTopupForUsd(missingUsd) {
+    const fx = state.meta?.fx || { RUB: 96.5, XTR: 52, USD: 1, USDT: 1 };
+    const needed = Math.max(0.5, Number(missingUsd || 1));
+    let payAmt;
+    if (state.topupMethod === 'stars') {
+      payAmt = Math.max(1, Math.ceil(needed * fx.XTR));
+    } else if (state.topupMethod === 'usdt') {
+      payAmt = Math.max(1, Math.ceil(needed * fx.USDT * 100) / 100);
+    } else {
+      payAmt = Math.max(1, Math.ceil(needed * 100) / 100);
+    }
+    setTopupMethod(state.topupMethod, payAmt);
+  }
+
+  function updateTopupPreview() {
+    const fx = state.meta?.fx || { RUB: 96.5, XTR: 52, USD: 1, USDT: 1 };
+    const method = state.topupMethod || 'stars';
+    const rawPay = Number(state.topupPayAmount || (method === 'stars' ? 100 : 10));
+    const payAmt = Number.isFinite(rawPay) && rawPay > 0 ? rawPay : method === 'stars' ? 100 : 10;
+
+    // Rate badges on the 3 top-up gateway cards
+    const rateStarsEl = document.getElementById('topupRateStars');
+    const rateUsdtEl = document.getElementById('topupRateUsdt');
+    if (rateStarsEl) rateStarsEl.textContent = `${fx.XTR} ★ / $1`;
+    if (rateUsdtEl) rateUsdtEl.textContent = `${fx.USDT} USDT / $1`;
 
     const gw = state.meta?.gateways || {};
     const usdtProviderLabel = gw.usdt?.providerLabel || 'Heleket';
@@ -501,26 +535,78 @@
     const starsSub = document.getElementById('topupStarsSub');
     const usdtSub = document.getElementById('topupUsdtSub');
     const cbSub = document.getElementById('topupCryptoBotSub');
-    if (starsSub) starsSub.textContent = gw.stars?.live ? 'Нативный инвойс Telegram' : 'Sandbox-инвойс Telegram Stars';
+    if (starsSub) starsSub.textContent = gw.stars?.live ? 'Нативный инвойс Telegram Stars' : 'Sandbox-инвойс Telegram Stars';
     if (usdtSub) usdtSub.textContent = gw.usdt?.live ? `${usdtProviderLabel} · сеть ${usdtNetwork}` : `Sandbox (${usdtProviderLabel} · ${usdtNetwork})`;
     if (cbSub) cbSub.textContent = gw.cryptobot?.live ? 'USDT, TON, BTC и др. в @CryptoBot' : 'Sandbox-инвойс CryptoBot';
 
-    document.querySelectorAll('#topupPresets .preset-chip').forEach((btn) => {
-      btn.classList.toggle('active', Number(btn.dataset.amount) === amount);
-    });
     document.querySelectorAll('#topupMethodsContainer .pay-option').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.topupMethod === state.topupMethod);
+      btn.classList.toggle('active', btn.dataset.topupMethod === method);
     });
+
+    // Dynamic presets for current method
+    const presetsEl = document.getElementById('topupPresets');
+    const presets = TOPUP_PRESETS[method] || TOPUP_PRESETS.stars;
+    if (presetsEl) {
+      presetsEl.innerHTML = presets
+        .map((val) => {
+          const label = method === 'stars' ? `${val} ★` : method === 'usdt' ? `${val} USDT` : `$${val}`;
+          return `<button type="button" class="preset-chip ${Number(payAmt) === val ? 'active' : ''}" data-amount="${val}">${label}</button>`;
+        })
+        .join('');
+    }
+
+    // Update input constraints & label
+    const labelEl = document.getElementById('topupAmountLabel');
+    const inputEl = document.getElementById('topupAmountInput');
+    let creditUsd = 0;
+    let payText = '';
+    let rateNote = '';
+
+    if (method === 'stars') {
+      const stars = Math.max(1, Math.round(payAmt));
+      creditUsd = Math.round((stars / fx.XTR + Number.EPSILON) * 100) / 100;
+      payText = `${stars.toLocaleString('ru-RU')} ★`;
+      rateNote = `Курс: ${fx.XTR} ★ = $1.00 (1 ★ ≈ $${(1 / fx.XTR).toFixed(4)})`;
+      if (labelEl) labelEl.textContent = 'Количество Telegram Stars (★)';
+      if (inputEl) {
+        inputEl.min = '1';
+        inputEl.max = '100000';
+        inputEl.step = '1';
+      }
+    } else if (method === 'usdt') {
+      const usdt = Math.max(1, Math.round((payAmt + Number.EPSILON) * 100) / 100);
+      creditUsd = Math.round((usdt / fx.USDT + Number.EPSILON) * 100) / 100;
+      payText = `${usdt.toFixed(2)} USDT`;
+      rateNote = `Курс: ${fx.USDT} USDT = $1.00`;
+      if (labelEl) labelEl.textContent = 'Сумма в USDT (1 – 5000)';
+      if (inputEl) {
+        inputEl.min = '1';
+        inputEl.max = '5000';
+        inputEl.step = '1';
+      }
+    } else {
+      const usd = Math.max(1, Math.round((payAmt + Number.EPSILON) * 100) / 100);
+      creditUsd = usd;
+      payText = `$${usd.toFixed(2)} (CryptoBot)`;
+      rateNote = 'Зачисление 1:1 в $ (оплата в USDT, TON, BTC и др. внутри @CryptoBot)';
+      if (labelEl) labelEl.textContent = 'Сумма пополнения в USD ($1 – $5000)';
+      if (inputEl) {
+        inputEl.min = '1';
+        inputEl.max = '5000';
+        inputEl.step = '1';
+      }
+    }
+
+    const payPrevEl = document.getElementById('topupPayPreview');
+    const credPrevEl = document.getElementById('topupCreditPreview');
+    const noteEl = document.getElementById('topupRateNote');
+    if (payPrevEl) payPrevEl.textContent = payText;
+    if (credPrevEl) credPrevEl.textContent = `+$${creditUsd.toFixed(2)} на баланс`;
+    if (noteEl) noteEl.textContent = rateNote;
 
     const submitBtn = document.getElementById('submitTopupBtn');
     if (submitBtn) {
-      const totalLabel =
-        state.topupMethod === 'stars'
-          ? `${xtr} ★`
-          : state.topupMethod === 'usdt'
-            ? `${amount.toFixed(2)} USDT`
-            : `$${amount.toFixed(2)} (CryptoBot)`;
-      submitBtn.textContent = `Пополнить на ${totalLabel}`;
+      submitBtn.textContent = `Пополнить за ${payText} (+$${creditUsd.toFixed(2)})`;
     }
   }
 
@@ -554,7 +640,7 @@
       body.innerHTML = `
         <div class="receipt-status-banner pending">
           <span class="receipt-status-title">Ожидает подтверждения пополнения</span>
-          <span class="receipt-status-sub">Сумма: ${escapeHtml(tx.payment_amount)} ${escapeHtml(tx.payment_currency)}</span>
+          <span class="receipt-status-sub">${escapeHtml(tx.payment_amount)} ${escapeHtml(tx.payment_currency)} → +$${Number(tx.amount_usd).toFixed(2)} на баланс</span>
         </div>
         <div class="receipt-details">
           <div class="receipt-row"><span>Операция</span><span>${escapeHtml(tx.description)}</span></div>
@@ -564,9 +650,9 @@
           isSandbox
             ? `
           <div class="sandbox-box">
-            <p>${escapeHtml(paymentInfo?.note || 'Шлюз работает в Sandbox-режиме. Нажмите кнопку ниже, чтобы сэмулировать оплату и зачислить сумму на баланс.')}</p>
+            <p>${escapeHtml(paymentInfo?.note || 'Шлюз работает в Sandbox-режиме. Нажмите кнопку ниже, чтобы сэмулировать оплату и зачислить $ на баланс.')}</p>
             <button type="button" class="btn btn-emerald btn-block" id="simulateTopupPayBtn">
-              Подтвердить тестовое пополнение (${escapeHtml(tx.payment_amount)} ${escapeHtml(tx.payment_currency)})
+              Подтвердить оплату ${escapeHtml(tx.payment_amount)} ${escapeHtml(tx.payment_currency)} (+$${Number(tx.amount_usd).toFixed(2)})
             </button>
           </div>
         `
@@ -623,9 +709,9 @@
       return;
     }
 
-    const amountUsd = Number(document.getElementById('topupAmountInput').value);
-    if (!Number.isFinite(amountUsd) || amountUsd < 1 || amountUsd > 1000) {
-      showToast('Укажите сумму пополнения от $1 до $1000');
+    const payAmount = Number(document.getElementById('topupAmountInput').value);
+    if (!Number.isFinite(payAmount) || payAmount < 1) {
+      showToast('Укажите корректную сумму пополнения');
       return;
     }
 
@@ -635,12 +721,14 @@
     btn.textContent = 'Создаём счёт...';
 
     try {
+      const payload =
+        state.topupMethod === 'stars'
+          ? { paymentMethod: 'stars', starsAmount: Math.round(payAmount) }
+          : { paymentMethod: state.topupMethod, payAmount };
+
       const result = await apiFetch('/api/wallet/topup', {
         method: 'POST',
-        body: JSON.stringify({
-          amountUsd,
-          paymentMethod: state.topupMethod,
-        }),
+        body: JSON.stringify(payload),
       });
 
       state.walletTransactions.unshift(result.transaction);
@@ -763,6 +851,30 @@
     `;
   }
 
+  function updateAdminRateHints() {
+    const xtr = Number(document.getElementById('adminRateXtr')?.value || state.meta?.fx?.XTR || 52);
+    const usdt = Number(document.getElementById('adminRateUsdt')?.value || state.meta?.fx?.USDT || 1);
+    const xtrHint = document.getElementById('adminRateXtrHint');
+    const usdtHint = document.getElementById('adminRateUsdtHint');
+    if (xtrHint && Number.isFinite(xtr) && xtr > 0) {
+      xtrHint.textContent = `100 ★ = $${(100 / xtr).toFixed(2)} на баланс`;
+    }
+    if (usdtHint && Number.isFinite(usdt) && usdt > 0) {
+      usdtHint.textContent = `10 USDT = $${(10 / usdt).toFixed(2)} на баланс`;
+    }
+  }
+
+  function renderAdminRates() {
+    const fx = state.adminData?.fx || state.meta?.fx || { XTR: 52, USDT: 1, RUB: 96.5 };
+    const xtrInput = document.getElementById('adminRateXtr');
+    const usdtInput = document.getElementById('adminRateUsdt');
+    const rubInput = document.getElementById('adminRateRub');
+    if (xtrInput) xtrInput.value = String(fx.XTR);
+    if (usdtInput) usdtInput.value = String(fx.USDT);
+    if (rubInput) rubInput.value = String(fx.RUB);
+    updateAdminRateHints();
+  }
+
   function renderAdminAccess() {
     const deniedEl = document.getElementById('adminAccessDenied');
     const authedEl = document.getElementById('adminAuthedView');
@@ -780,11 +892,12 @@
       if (deniedText) {
         deniedText.textContent = state.authenticated
           ? 'У вашего аккаунта нет прав администратора. Добавьте свой email в ADMIN_EMAILS или Telegram ID в ADMIN_IDS в файле .env.'
-          : 'Войдите под аккаунтом администратора (укажите Telegram ID в ADMIN_IDS или email в ADMIN_EMAILS в .env), чтобы управлять наценками и смотреть статистику.';
+          : 'Войдите под аккаунтом администратора (укажите Telegram ID в ADMIN_IDS или email в ADMIN_EMAILS в .env), чтобы управлять курсами, наценками и статистикой.';
       }
       return;
     }
 
+    renderAdminRates();
     renderGatewayStatusList();
   }
 
@@ -848,7 +961,7 @@
     haptic('light');
     state.selectedProduct = product;
     state.selectedSku = product.skus[Math.min(1, product.skus.length - 1)] || product.skus[0];
-    state.selectedPaymentMethod = 'stars';
+    state.selectedPaymentMethod = 'balance';
     state.appliedPromoCode = '';
     state.activeQuote = null;
 
@@ -869,7 +982,6 @@
 
     renderSkuGrid();
     renderDynamicInputs(product);
-    updatePaymentMethodButtons();
     await refreshQuote();
 
     document.getElementById('checkoutBackdrop').hidden = false;
@@ -932,12 +1044,6 @@
       .join('');
   }
 
-  function updatePaymentMethodButtons() {
-    document.querySelectorAll('#paymentMethodsContainer .pay-option').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.method === state.selectedPaymentMethod);
-    });
-  }
-
   async function refreshQuote() {
     if (!state.selectedProduct || !state.selectedSku) return;
     try {
@@ -965,36 +1071,27 @@
         fb.hidden = true;
       }
 
-      // Update payment prices
-      document.getElementById('payPriceStars').textContent = `${quote.prices.XTR} ★`;
-      document.getElementById('payPriceUsdt').textContent = `${quote.prices.USDT.toFixed(2)} USDT`;
-      document.getElementById('payPriceCryptoBot').textContent = `$${quote.finalUsd.toFixed(2)}`;
+      // Balance checkout card
       document.getElementById('payPriceBalance').textContent = `$${quote.finalUsd.toFixed(2)}`;
-
-      const gw = state.meta?.gateways || {};
-      const usdtProviderLabel = gw.usdt?.providerLabel || 'Heleket';
-      const usdtNetwork = gw.usdt?.network || 'TRC20';
-
-      document.getElementById('payStarsSub').textContent = gw.stars?.live
-        ? 'Нативный инвойс Telegram'
-        : 'Sandbox-инвойс (тестовая оплата)';
-      document.getElementById('payUsdtSub').textContent = gw.usdt?.live
-        ? `${usdtProviderLabel} · сеть ${usdtNetwork}`
-        : `Sandbox (${usdtProviderLabel} · ${usdtNetwork})`;
-      document.getElementById('payCryptoBotSub').textContent = gw.cryptobot?.live
-        ? 'USDT, TON, BTC и др. в @CryptoBot'
-        : 'Sandbox-инвойс CryptoBot (USDT, TON, BTC)';
-
+      const cardEl = document.getElementById('balanceCheckoutCard');
       const balSub = document.getElementById('payBalanceSub');
-      if (balSub) {
-        if (!state.authenticated || !state.user) {
-          balSub.textContent = 'Войдите, чтобы оплатить с баланса';
+      const submitBtn = document.getElementById('submitOrderBtn');
+
+      if (!state.authenticated || !state.user) {
+        if (cardEl) cardEl.classList.remove('insufficient');
+        if (balSub) balSub.textContent = 'Войдите в кабинет — баланс пополняется через Stars, USDT и CryptoBot';
+        submitBtn.textContent = `Войти и оплатить ($${quote.finalUsd.toFixed(2)})`;
+      } else {
+        const available = Number(state.user.balance_usd || 0);
+        const missing = Math.round((quote.finalUsd - available + Number.EPSILON) * 100) / 100;
+        if (missing <= 0) {
+          if (cardEl) cardEl.classList.remove('insufficient');
+          if (balSub) balSub.textContent = `Доступно: $${available.toFixed(2)} · мгновенная выдача`;
+          submitBtn.textContent = `Оплатить с баланса ($${quote.finalUsd.toFixed(2)})`;
         } else {
-          const available = Number(state.user.balance_usd || 0);
-          balSub.textContent =
-            available >= quote.finalUsd
-              ? `Доступно: $${available.toFixed(2)} · мгновенная выдача`
-              : `Доступно: $${available.toFixed(2)} (пополните в «Баланс»)`;
+          if (cardEl) cardEl.classList.add('insufficient');
+          if (balSub) balSub.textContent = `На балансе $${available.toFixed(2)} · не хватает $${missing.toFixed(2)}`;
+          submitBtn.textContent = `Пополнить баланс на $${missing.toFixed(2)}`;
         }
       }
 
@@ -1008,26 +1105,9 @@
         discRow.hidden = true;
       }
 
-      const methodTotalText = getActiveMethodTotalText(quote);
-      document.getElementById('summaryTotalVal').textContent = methodTotalText;
-      document.getElementById('submitOrderBtn').textContent = `Оплатить ${methodTotalText}`;
+      document.getElementById('summaryTotalVal').textContent = `$${quote.finalUsd.toFixed(2)} (≈ ${quote.prices.RUB.toLocaleString('ru-RU')} ₽)`;
     } catch (err) {
       showToast(err.message);
-    }
-  }
-
-  function getActiveMethodTotalText(quote) {
-    switch (state.selectedPaymentMethod) {
-      case 'stars':
-        return `${quote.prices.XTR} ★`;
-      case 'usdt':
-        return `${quote.prices.USDT.toFixed(2)} USDT`;
-      case 'cryptobot':
-        return `$${quote.finalUsd.toFixed(2)} (CryptoBot)`;
-      case 'balance':
-        return `$${quote.finalUsd.toFixed(2)} (с баланса)`;
-      default:
-        return `$${quote.finalUsd.toFixed(2)}`;
     }
   }
 
@@ -1047,14 +1127,27 @@
     if (!state.selectedProduct || !state.selectedSku) return;
 
     if (!state.authenticated) {
-      openAuthModal('register', 'Войдите или зарегистрируйтесь, чтобы оформить заказ и сохранить его в своём личном кабинете.');
+      openAuthModal('register', 'Войдите или зарегистрируйтесь, чтобы оформить заказ с внутреннего баланса.');
       return;
+    }
+
+    // If user balance is below order total, jump directly to Balance tab pre-filled with shortfall!
+    if (state.activeQuote && state.user) {
+      const available = Number(state.user.balance_usd || 0);
+      const missing = Math.round((state.activeQuote.finalUsd - available + Number.EPSILON) * 100) / 100;
+      if (missing > 0) {
+        closeCheckout();
+        prefillTopupForUsd(missing);
+        switchTab('balance');
+        showToast(`Пополните баланс на $${missing.toFixed(2)} через Stars, USDT или CryptoBot`);
+        return;
+      }
     }
 
     const targetPayload = collectTargetPayload();
     btn.disabled = true;
     const prevText = btn.textContent;
-    btn.textContent = 'Обрабатываем заказ...';
+    btn.textContent = 'Списываем с баланса...';
 
     try {
       const result = await apiFetch('/api/orders', {
@@ -1063,7 +1156,7 @@
           productId: state.selectedProduct.id,
           skuId: state.selectedSku.id,
           targetPayload,
-          paymentMethod: state.selectedPaymentMethod,
+          paymentMethod: 'balance',
           promoCode: state.appliedPromoCode || null,
         }),
       });
@@ -1077,38 +1170,11 @@
         loadWallet();
       }
 
-      // Add or update order in state
       upsertLocalOrder(result.order);
       renderOrders();
 
       closeCheckout();
-
-      // If Live Telegram Stars invoice URL is available inside Telegram WebApp, open native invoice!
-      if (result.payment?.method === 'stars' && result.payment?.invoiceUrl && tg?.openInvoice) {
-        tg.openInvoice(result.payment.invoiceUrl, async (status) => {
-          if (status === 'paid') {
-            haptic('success');
-            await refreshSingleOrderAndOpen(result.order.id);
-          } else {
-            showToast(`Статус оплаты Stars: ${status}`);
-            openReceiptModal(result.order, result.payment);
-          }
-        });
-        return;
-      }
-
-      // If Live USDT gateway or CryptoBot invoice URL is returned
-      if (result.payment?.invoiceUrl && result.payment?.mode === 'live') {
-        if (tg?.openTelegramLink && result.payment.invoiceUrl.startsWith('https://t.me/')) {
-          tg.openTelegramLink(result.payment.invoiceUrl);
-        } else if (tg?.openLink) {
-          tg.openLink(result.payment.invoiceUrl);
-        } else {
-          window.open(result.payment.invoiceUrl, '_blank', 'noopener');
-        }
-      }
-
-      haptic(result.order.status === 'delivered' ? 'success' : 'light');
+      haptic('success');
       openReceiptModal(result.order, result.payment);
     } catch (err) {
       haptic('error');
@@ -1447,7 +1513,7 @@
       if (!btn) return;
       const val = Number(btn.dataset.amount);
       if (!Number.isFinite(val)) return;
-      state.topupAmountUsd = val;
+      state.topupPayAmount = val;
       document.getElementById('topupAmountInput').value = String(val);
       updateTopupPreview();
     });
@@ -1455,7 +1521,7 @@
     document.getElementById('topupAmountInput').addEventListener('input', (e) => {
       const val = Number(e.target.value);
       if (Number.isFinite(val) && val > 0) {
-        state.topupAmountUsd = val;
+        state.topupPayAmount = val;
         updateTopupPreview();
       }
     });
@@ -1463,8 +1529,7 @@
     document.getElementById('topupMethodsContainer').addEventListener('click', (e) => {
       const btn = e.target.closest('.pay-option');
       if (!btn) return;
-      state.topupMethod = btn.dataset.topupMethod;
-      updateTopupPreview();
+      setTopupMethod(btn.dataset.topupMethod);
     });
 
     document.getElementById('submitTopupBtn').addEventListener('click', submitTopup);
@@ -1535,19 +1600,6 @@
       refreshQuote();
     });
 
-    // Payment method select
-    document.getElementById('paymentMethodsContainer').addEventListener('click', (e) => {
-      const opt = e.target.closest('.pay-option');
-      if (!opt) return;
-      state.selectedPaymentMethod = opt.dataset.method;
-      updatePaymentMethodButtons();
-      if (state.activeQuote) {
-        const totalText = getActiveMethodTotalText(state.activeQuote);
-        document.getElementById('summaryTotalVal').textContent = totalText;
-        document.getElementById('submitOrderBtn').textContent = `Оплатить ${totalText}`;
-      }
-    });
-
     // Submit order
     document.getElementById('submitOrderBtn').addEventListener('click', submitOrder);
 
@@ -1597,6 +1649,32 @@
 
     // Admin actions
     document.getElementById('refreshAdminBtn').addEventListener('click', loadAdminStats);
+    document.getElementById('adminRateXtr').addEventListener('input', updateAdminRateHints);
+    document.getElementById('adminRateUsdt').addEventListener('input', updateAdminRateHints);
+    document.getElementById('adminRatesForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('saveRatesBtn');
+      btn.disabled = true;
+      try {
+        const XTR = Number(document.getElementById('adminRateXtr').value);
+        const USDT = Number(document.getElementById('adminRateUsdt').value);
+        const RUB = Number(document.getElementById('adminRateRub').value);
+        const { fx } = await apiFetch('/api/admin/settings/rates', {
+          method: 'PATCH',
+          body: JSON.stringify({ XTR, USDT, RUB }),
+        });
+        if (state.meta) state.meta.fx = fx;
+        if (state.adminData) state.adminData.fx = fx;
+        await loadBootstrap();
+        haptic('success');
+        showToast(`Курсы сохранены: ${fx.XTR} ★ = $1`);
+      } catch (err) {
+        haptic('error');
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
     document.getElementById('adminMarkupList').addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-save-markup]');
       if (!btn) return;

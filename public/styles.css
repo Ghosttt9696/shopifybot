@@ -1703,3 +1703,82 @@ button {
 .tx-amount.debit {
   color: var(--text-primary);
 }
+
+/* Conversion Preview & Admin Rates */
+.conversion-preview {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  margin-bottom: 12px;
+}
+
+.conversion-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.conversion-arrow {
+  color: var(--text-muted);
+}
+
+.conversion-credit {
+  color: var(--emerald);
+}
+
+.conversion-rate {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.rates-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rate-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rate-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rate-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.balance-checkout-card {
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1.5px solid var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.balance-checkout-card.insufficient {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+}

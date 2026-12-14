@@ -153,45 +153,51 @@
 
           <div class="surface-card">
             <h3 class="card-title">Пополнить баланс</h3>
-            <p class="card-desc">Выберите сумму и удобный способ оплаты — средства зачислятся автоматически после подтверждения.</p>
-
-            <div class="topup-presets" id="topupPresets">
-              <button type="button" class="preset-chip" data-amount="5">$5</button>
-              <button type="button" class="preset-chip active" data-amount="10">$10</button>
-              <button type="button" class="preset-chip" data-amount="25">$25</button>
-              <button type="button" class="preset-chip" data-amount="50">$50</button>
-            </div>
-
-            <div class="input-group" style="margin-bottom: 12px;">
-              <label for="topupAmountInput">Сумма в USD ($1 – $1000)</label>
-              <input type="number" id="topupAmountInput" class="text-input" min="1" max="1000" step="1" value="10" />
-            </div>
+            <p class="card-desc">Оплатите через Stars, USDT или CryptoBot — средства автоматически сконвертируются в $ на ваш внутренний баланс по текущему курсу.</p>
 
             <div class="payment-options" id="topupMethodsContainer" style="margin-bottom: 12px;">
               <button type="button" class="pay-option active" data-topup-method="stars">
                 <div class="pay-option-left">
                   <span class="pay-title">Telegram Stars ★</span>
-                  <span class="pay-sub" id="topupStarsSub">Встроенная оплата Telegram</span>
+                  <span class="pay-sub" id="topupStarsSub">Конвертация ★ в $ на баланс</span>
                 </div>
-                <span class="pay-price" id="topupPriceStars">—</span>
+                <span class="pay-price" id="topupRateStars">—</span>
               </button>
               <button type="button" class="pay-option" data-topup-method="usdt">
                 <div class="pay-option-left">
                   <span class="pay-title">USDT</span>
                   <span class="pay-sub" id="topupUsdtSub">Крипто-шлюз (TRC20)</span>
                 </div>
-                <span class="pay-price" id="topupPriceUsdt">—</span>
+                <span class="pay-price" id="topupRateUsdt">—</span>
               </button>
               <button type="button" class="pay-option" data-topup-method="cryptobot">
                 <div class="pay-option-left">
                   <span class="pay-title">CryptoBot</span>
                   <span class="pay-sub" id="topupCryptoBotSub">USDT, TON, BTC и др.</span>
                 </div>
-                <span class="pay-price" id="topupPriceCryptoBot">—</span>
+                <span class="pay-price" id="topupRateCryptoBot">1:1 $</span>
               </button>
             </div>
 
-            <button type="button" class="btn btn-primary btn-block" id="submitTopupBtn">Пополнить на $10.00</button>
+            <div class="topup-presets" id="topupPresets">
+              <!-- Populated dynamically per method -->
+            </div>
+
+            <div class="input-group" style="margin-bottom: 12px;">
+              <label for="topupAmountInput" id="topupAmountLabel">Количество Telegram Stars (★)</label>
+              <input type="number" id="topupAmountInput" class="text-input" min="1" max="100000" step="1" value="100" />
+            </div>
+
+            <div class="conversion-preview" id="topupConversionBox">
+              <div class="conversion-main">
+                <span id="topupPayPreview">100 ★</span>
+                <span class="conversion-arrow">→</span>
+                <span class="conversion-credit" id="topupCreditPreview">+$1.92 на баланс</span>
+              </div>
+              <div class="conversion-rate" id="topupRateNote">Курс: 52 ★ = $1.00</div>
+            </div>
+
+            <button type="button" class="btn btn-primary btn-block" id="submitTopupBtn">Пополнить баланс</button>
           </div>
 
           <div class="surface-card">
@@ -337,6 +343,37 @@
 
           <div class="surface-card">
             <div class="card-header-row">
+              <h3 class="card-title">Курсы конвертации (на баланс в $)</h3>
+              <span class="muted-note">Задаёте сами</span>
+            </div>
+            <form id="adminRatesForm" class="rates-form" novalidate>
+              <div class="rate-row">
+                <div class="rate-info">
+                  <span class="rate-title">Telegram Stars (★ за $1)</span>
+                  <span class="rate-hint" id="adminRateXtrHint">100 ★ = $1.92 на баланс</span>
+                </div>
+                <input type="number" id="adminRateXtr" class="markup-input" min="1" max="10000" step="0.5" value="52" aria-label="Курс Stars за 1 доллар" />
+              </div>
+              <div class="rate-row">
+                <div class="rate-info">
+                  <span class="rate-title">USDT (USDT за $1)</span>
+                  <span class="rate-hint" id="adminRateUsdtHint">10 USDT = $10.00 на баланс</span>
+                </div>
+                <input type="number" id="adminRateUsdt" class="markup-input" min="0.1" max="100" step="0.01" value="1" aria-label="Курс USDT за 1 доллар" />
+              </div>
+              <div class="rate-row">
+                <div class="rate-info">
+                  <span class="rate-title">Рубль (₽ за $1, витрина)</span>
+                  <span class="rate-hint">Для отображения цен в ₽</span>
+                </div>
+                <input type="number" id="adminRateRub" class="markup-input" min="1" max="10000" step="0.5" value="96.5" aria-label="Курс рубля за 1 доллар" />
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm" id="saveRatesBtn">Сохранить курсы</button>
+            </form>
+          </div>
+
+          <div class="surface-card">
+            <div class="card-header-row">
               <h3 class="card-title">Управление наценкой (%)</h3>
               <span class="muted-note">Цены на витрине обновляются сразу</span>
             </div>
@@ -450,38 +487,15 @@
           <p id="promoFeedback" class="field-feedback" hidden></p>
         </div>
 
-        <!-- Step 4: Payment Method -->
+        <!-- Step 4: Payment from Internal Balance -->
         <div class="form-section">
-          <label class="form-label">4. Способ оплаты</label>
-          <div class="payment-options" id="paymentMethodsContainer">
-            <button type="button" class="pay-option active" data-method="stars" id="pay-stars">
-              <div class="pay-option-left">
-                <span class="pay-title">Telegram Stars ★</span>
-                <span class="pay-sub" id="payStarsSub">Встроенная оплата Telegram</span>
-              </div>
-              <span class="pay-price" id="payPriceStars">—</span>
-            </button>
-            <button type="button" class="pay-option" data-method="usdt" id="pay-usdt">
-              <div class="pay-option-left">
-                <span class="pay-title">USDT</span>
-                <span class="pay-sub" id="payUsdtSub">Оплата USDT через крипто-шлюз</span>
-              </div>
-              <span class="pay-price" id="payPriceUsdt">—</span>
-            </button>
-            <button type="button" class="pay-option" data-method="cryptobot" id="pay-cryptobot">
-              <div class="pay-option-left">
-                <span class="pay-title">CryptoBot</span>
-                <span class="pay-sub" id="payCryptoBotSub">USDT, TON, BTC и др. через @CryptoBot</span>
-              </div>
-              <span class="pay-price" id="payPriceCryptoBot">—</span>
-            </button>
-            <button type="button" class="pay-option" data-method="balance" id="pay-balance">
-              <div class="pay-option-left">
-                <span class="pay-title">С внутреннего баланса</span>
-                <span class="pay-sub" id="payBalanceSub">Мгновенная оплата со счёта</span>
-              </div>
-              <span class="pay-price" id="payPriceBalance">—</span>
-            </button>
+          <label class="form-label">4. Оплата с внутреннего баланса</label>
+          <div class="balance-checkout-card" id="balanceCheckoutCard">
+            <div class="pay-option-left">
+              <span class="pay-title">Баланс KämilPay</span>
+              <span class="pay-sub" id="payBalanceSub">Пополняется через Stars, USDT и CryptoBot</span>
+            </div>
+            <span class="pay-price" id="payPriceBalance">—</span>
           </div>
         </div>
 

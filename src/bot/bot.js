@@ -70,7 +70,7 @@ export function createTelegramBot() {
       ``,
       `• Steam, PUBG Mobile, Genshin Impact, Valorant`,
       `• PlayStation Store (TR), Apple (US), Xbox Game Pass, Roblox`,
-      `• Оплата через Telegram Stars ⭐, USDT и CryptoBot`,
+      `• Пополнение баланса через Telegram Stars ⭐, USDT и CryptoBot — мгновенная покупка с баланса`,
       `• Реферальная программа: <b>${Math.round(config.referralBonusRate * 100)}%</b> с каждой покупки друзей`,
     ].join('\n');
 
