@@ -17,6 +17,15 @@ function parseAdminIds(raw) {
   );
 }
 
+function parseAdminEmails(raw) {
+  return new Set(
+    String(raw || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
 export const config = {
   rootDir: ROOT_DIR,
   port: Number(process.env.PORT || 3000),
@@ -31,9 +40,25 @@ export const config = {
     allowDemoAuth: process.env.ALLOW_DEMO_AUTH !== 'false',
   },
 
+  auth: {
+    adminEmails: parseAdminEmails(process.env.ADMIN_EMAILS),
+    sessionTtlDays: Number(process.env.SESSION_TTL_DAYS || 30),
+    cookieName: 'kamilpay_session',
+  },
+
   cryptoBot: {
     token: (process.env.CRYPTOBOT_TOKEN || '').trim(),
     apiUrl: (process.env.CRYPTOBOT_API_URL || 'https://testnet-pay.crypt.bot/api').replace(/\/$/, ''),
+    acceptedAssets: (process.env.CRYPTOBOT_ACCEPTED_ASSETS || 'USDT,TON,BTC,ETH,LTC,BNB,TRX,USDC').trim(),
+  },
+
+  usdtGateway: {
+    provider: (process.env.USDT_GATEWAY_PROVIDER || 'heleket').trim().toLowerCase(),
+    merchantId: (process.env.USDT_GATEWAY_MERCHANT_ID || '').trim(),
+    apiKey: (process.env.USDT_GATEWAY_API_KEY || '').trim(),
+    ipnSecret: (process.env.USDT_GATEWAY_IPN_SECRET || '').trim(),
+    apiUrl: (process.env.USDT_GATEWAY_API_URL || '').trim().replace(/\/$/, ''),
+    network: (process.env.USDT_NETWORK || 'TRC20').trim().toUpperCase(),
   },
 
   supplier: {
@@ -49,7 +74,6 @@ export const config = {
     RUB: Number(process.env.FX_USD_RUB || 96.5),
     XTR: Number(process.env.FX_USD_XTR || 52),
     USDT: 1,
-    TON: Number(process.env.FX_USD_TON || 0.185),
   },
 
   referralBonusRate: Number(process.env.REFERRAL_BONUS_RATE || 0.03),

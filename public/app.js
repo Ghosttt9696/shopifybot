@@ -4,20 +4,27 @@
   const tg = window.Telegram?.WebApp || null;
 
   const state = {
-    authMode: 'demo',
+    authenticated: false,
+    authMode: 'guest',
     user: null,
     meta: null,
     products: [],
     orders: [],
+    walletTransactions: [],
     currency: 'RUB',
     activeTab: 'catalog',
     category: 'all',
     region: 'all',
     searchQuery: '',
+    // Auth form state
+    authFormMode: { profile: 'login', modal: 'login' },
+    // Balance top-up state
+    topupAmountUsd: 10,
+    topupMethod: 'stars',
     // Checkout sheet state
     selectedProduct: null,
     selectedSku: null,
-    selectedPaymentMethod: 'demo',
+    selectedPaymentMethod: 'stars',
     appliedPromoCode: '',
     activeQuote: null,
     // Admin state
@@ -92,8 +99,6 @@
         return `${Number(prices.XTR).toLocaleString('ru-RU')} ★`;
       case 'USDT':
         return `${Number(prices.USDT).toFixed(2)} USDT`;
-      case 'TON':
-        return `${Number(prices.TON).toFixed(3)} TON`;
       default:
         return `$${Number(prices.USD).toFixed(2)}`;
     }
@@ -133,6 +138,22 @@
         return 'Ошибка';
       default:
         return status;
+    }
+  }
+
+  function paymentMethodLabel(method) {
+    const gw = state.meta?.gateways || {};
+    switch (method) {
+      case 'stars':
+        return 'Telegram Stars ★';
+      case 'usdt':
+        return `USDT (${gw.usdt?.providerLabel || 'Heleket'} · ${gw.usdt?.network || 'TRC20'})`;
+      case 'cryptobot':
+        return 'CryptoBot';
+      case 'balance':
+        return 'Внутренний баланс';
+      default:
+        return method;
     }
   }
 
@@ -190,13 +211,17 @@
     }
 
     const response = await fetch(path, {
+      credentials: 'same-origin',
       ...options,
       headers,
     });
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(data.error || `Ошибка сервера (${response.status})`);
+      const err = new Error(data.error || `Ошибка сервера (${response.status})`);
+      err.status = response.status;
+      err.code = data.code || null;
+      throw err;
     }
     return data;
   }
@@ -204,24 +229,41 @@
   // --- Data Loading ---
   async function loadBootstrap() {
     const data = await apiFetch('/api/bootstrap');
-    state.authMode = data.authMode;
-    state.user = data.user;
+    state.authenticated = Boolean(data.authenticated && data.user);
+    state.authMode = data.authMode || 'guest';
+    state.user = data.user || null;
     state.meta = data.meta;
     state.products = data.products;
-    state.orders = data.orders;
+    state.orders = data.orders || [];
+    state.walletTransactions = data.walletTransactions || [];
 
     renderHeader();
     renderCatalog();
     renderOrders();
+    renderBalance();
     renderProfile();
+    renderAdminAccess();
+  }
 
-    const adminTabBtn = document.getElementById('nav-admin');
-    if (adminTabBtn) {
-      adminTabBtn.hidden = !state.user?.is_admin;
+  async function loadWallet() {
+    if (!state.authenticated) return;
+    try {
+      const data = await apiFetch('/api/wallet');
+      if (state.user) {
+        state.user.balance_usd = data.balance_usd;
+        state.user.referral_balance_usd = data.referral_balance_usd;
+      }
+      state.walletTransactions = data.transactions || [];
+      renderHeader();
+      renderBalance();
+      renderProfile();
+    } catch (err) {
+      showToast(err.message);
     }
   }
 
   async function loadAdminStats() {
+    renderAdminAccess();
     if (!state.user?.is_admin) return;
     try {
       state.adminData = await apiFetch('/api/admin/stats');
@@ -235,11 +277,24 @@
   function renderHeader() {
     const envLabel = document.getElementById('authModeLabel');
     if (envLabel) {
-      envLabel.textContent = state.authMode === 'telegram' ? 'Telegram Mini App' : 'Sandbox Preview';
+      if (state.authMode === 'telegram') {
+        envLabel.textContent = 'Telegram Mini App';
+      } else if (state.authenticated) {
+        envLabel.textContent = 'Личный кабинет';
+      } else {
+        envLabel.textContent = 'Гостевой режим';
+      }
     }
+    const labelEl = document.getElementById('headerBalanceLabel');
     const balEl = document.getElementById('headerBalanceValue');
-    if (balEl && state.user) {
-      balEl.textContent = formatUsdInSelected(state.user.demo_balance_usd);
+    if (labelEl && balEl) {
+      if (state.authenticated && state.user) {
+        labelEl.textContent = 'Баланс';
+        balEl.textContent = formatUsdInSelected(state.user.balance_usd || 0);
+      } else {
+        labelEl.textContent = 'Кабинет';
+        balEl.textContent = 'Войти';
+      }
     }
   }
 
@@ -289,9 +344,23 @@
   }
 
   function renderOrders() {
+    const guestEl = document.getElementById('ordersGuestState');
     const listEl = document.getElementById('ordersList');
     const emptyEl = document.getElementById('emptyOrders');
+    const refreshBtn = document.getElementById('refreshOrdersBtn');
     const badge = document.getElementById('ordersCountBadge');
+
+    if (!state.authenticated) {
+      if (guestEl) guestEl.hidden = false;
+      if (refreshBtn) refreshBtn.hidden = true;
+      listEl.innerHTML = '';
+      emptyEl.hidden = true;
+      if (badge) badge.hidden = true;
+      return;
+    }
+
+    if (guestEl) guestEl.hidden = true;
+    if (refreshBtn) refreshBtn.hidden = false;
 
     if (badge) {
       badge.textContent = String(state.orders.length);
@@ -327,28 +396,348 @@
       .join('');
   }
 
-  function renderProfile() {
-    if (!state.user) return;
+  function txTypeLabel(type) {
+    switch (type) {
+      case 'topup':
+        return 'Пополнение баланса';
+      case 'referral_bonus':
+        return 'Реферальный бонус';
+      case 'referral_transfer':
+        return 'Перевод бонусов';
+      case 'purchase':
+        return 'Оплата заказа';
+      case 'refund':
+        return 'Возврат за заказ';
+      default:
+        return type;
+    }
+  }
+
+  function txStatusLabel(tx) {
+    if (tx.status === 'pending') return 'Ожидает оплаты';
+    if (tx.type === 'purchase') return 'Списано';
+    return tx.status === 'completed' ? 'Зачислено' : tx.status;
+  }
+
+  function renderBalance() {
+    const guestEl = document.getElementById('balanceGuestState');
+    const authedEl = document.getElementById('balanceAuthedView');
+    const refreshBtn = document.getElementById('refreshBalanceBtn');
+
+    if (!state.authenticated || !state.user) {
+      if (guestEl) guestEl.hidden = false;
+      if (authedEl) authedEl.hidden = true;
+      if (refreshBtn) refreshBtn.hidden = true;
+      return;
+    }
+
+    if (guestEl) guestEl.hidden = true;
+    if (authedEl) authedEl.hidden = false;
+    if (refreshBtn) refreshBtn.hidden = false;
+
     const u = state.user;
+    const mainBal = Number(u.balance_usd || 0);
+    const bonusBal = Number(u.referral_balance_usd || 0);
+
+    document.getElementById('balanceMainAmount').textContent = `$${mainBal.toFixed(2)}`;
+    document.getElementById('balanceMainSub').textContent = `≈ ${formatUsdInSelected(mainBal)}`;
+    document.getElementById('balanceBonusAmount').textContent = `$${bonusBal.toFixed(2)}`;
+
+    const transferBtn = document.getElementById('transferBonusBtn');
+    if (transferBtn) {
+      transferBtn.hidden = bonusBal <= 0;
+    }
+
+    updateTopupPreview();
+
+    const listEl = document.getElementById('walletTxList');
+    const emptyEl = document.getElementById('emptyWalletTx');
+    if (!state.walletTransactions.length) {
+      listEl.innerHTML = '';
+      emptyEl.hidden = false;
+      return;
+    }
+
+    emptyEl.hidden = true;
+    listEl.innerHTML = state.walletTransactions
+      .map((tx) => {
+        const amt = Number(tx.amount_usd || 0);
+        const isDebit = amt < 0;
+        const formattedAmt = isDebit ? `−$${Math.abs(amt).toFixed(2)}` : `+$${amt.toFixed(2)}`;
+        return `
+      <button type="button" class="tx-row" data-tx-id="${escapeHtml(tx.id)}">
+        <div class="tx-left">
+          <span class="tx-title">${escapeHtml(tx.description || txTypeLabel(tx.type))}</span>
+          <span class="tx-meta">${escapeHtml(tx.id)} · ${formatDate(tx.created_at)}</span>
+        </div>
+        <div class="tx-right">
+          <span class="tx-amount ${isDebit ? 'debit' : ''}">${formattedAmt}</span>
+          <span class="status-pill ${tx.status === 'completed' ? 'status-delivered' : 'status-pending_payment'}">
+            ${txStatusLabel(tx)}
+          </span>
+        </div>
+      </button>
+    `;
+      })
+      .join('');
+  }
+
+  function updateTopupPreview() {
+    const amount = Math.min(1000, Math.max(1, Number(state.topupAmountUsd || 10)));
+    const fx = state.meta?.fx || { RUB: 96.5, XTR: 52, USD: 1, USDT: 1 };
+    const xtr = Math.max(1, Math.ceil(amount * fx.XTR));
+
+    const starsEl = document.getElementById('topupPriceStars');
+    const usdtEl = document.getElementById('topupPriceUsdt');
+    const cbEl = document.getElementById('topupPriceCryptoBot');
+    if (starsEl) starsEl.textContent = `${xtr} ★`;
+    if (usdtEl) usdtEl.textContent = `${amount.toFixed(2)} USDT`;
+    if (cbEl) cbEl.textContent = `$${amount.toFixed(2)}`;
+
+    const gw = state.meta?.gateways || {};
+    const usdtProviderLabel = gw.usdt?.providerLabel || 'Heleket';
+    const usdtNetwork = gw.usdt?.network || 'TRC20';
+
+    const starsSub = document.getElementById('topupStarsSub');
+    const usdtSub = document.getElementById('topupUsdtSub');
+    const cbSub = document.getElementById('topupCryptoBotSub');
+    if (starsSub) starsSub.textContent = gw.stars?.live ? 'Нативный инвойс Telegram' : 'Sandbox-инвойс Telegram Stars';
+    if (usdtSub) usdtSub.textContent = gw.usdt?.live ? `${usdtProviderLabel} · сеть ${usdtNetwork}` : `Sandbox (${usdtProviderLabel} · ${usdtNetwork})`;
+    if (cbSub) cbSub.textContent = gw.cryptobot?.live ? 'USDT, TON, BTC и др. в @CryptoBot' : 'Sandbox-инвойс CryptoBot';
+
+    document.querySelectorAll('#topupPresets .preset-chip').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.amount) === amount);
+    });
+    document.querySelectorAll('#topupMethodsContainer .pay-option').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.topupMethod === state.topupMethod);
+    });
+
+    const submitBtn = document.getElementById('submitTopupBtn');
+    if (submitBtn) {
+      const totalLabel =
+        state.topupMethod === 'stars'
+          ? `${xtr} ★`
+          : state.topupMethod === 'usdt'
+            ? `${amount.toFixed(2)} USDT`
+            : `$${amount.toFixed(2)} (CryptoBot)`;
+      submitBtn.textContent = `Пополнить на ${totalLabel}`;
+    }
+  }
+
+  function openTopupModal(tx, paymentInfo = null) {
+    document.getElementById('receiptOrderId').textContent = tx.id;
+    const body = document.getElementById('receiptBody');
+
+    if (tx.status === 'completed') {
+      const amt = Number(tx.amount_usd || 0);
+      const isDebit = amt < 0;
+      const bannerTitle = isDebit ? 'Оплата с баланса выполнена' : 'Баланс пополнен';
+      const bannerSub = isDebit ? `Списано −$${Math.abs(amt).toFixed(2)}` : `Зачислено +$${amt.toFixed(2)}`;
+      body.innerHTML = `
+        <div class="receipt-status-banner delivered">
+          <span class="receipt-status-title">${bannerTitle}</span>
+          <span class="receipt-status-sub">${bannerSub}</span>
+        </div>
+        <div class="receipt-details">
+          <div class="receipt-row"><span>Операция</span><span>${escapeHtml(tx.description || txTypeLabel(tx.type))}</span></div>
+          ${tx.payment_method ? `<div class="receipt-row"><span>Способ</span><span>${escapeHtml(paymentMethodLabel(tx.payment_method))}</span></div>` : ''}
+          <div class="receipt-row"><span>Сумма</span><span>${escapeHtml(tx.payment_amount || Math.abs(amt))} ${escapeHtml(tx.payment_currency || 'USD')}</span></div>
+        </div>
+      `;
+    } else {
+      const extId = String(tx.external_payment_id || '');
+      const isSandbox =
+        extId.startsWith('stars_sim_') ||
+        extId.startsWith('usdt_sim_') ||
+        extId.startsWith('cb_sim_');
+
+      body.innerHTML = `
+        <div class="receipt-status-banner pending">
+          <span class="receipt-status-title">Ожидает подтверждения пополнения</span>
+          <span class="receipt-status-sub">Сумма: ${escapeHtml(tx.payment_amount)} ${escapeHtml(tx.payment_currency)}</span>
+        </div>
+        <div class="receipt-details">
+          <div class="receipt-row"><span>Операция</span><span>${escapeHtml(tx.description)}</span></div>
+          <div class="receipt-row"><span>Способ</span><span>${escapeHtml(paymentMethodLabel(tx.payment_method))}</span></div>
+        </div>
+        ${
+          isSandbox
+            ? `
+          <div class="sandbox-box">
+            <p>${escapeHtml(paymentInfo?.note || 'Шлюз работает в Sandbox-режиме. Нажмите кнопку ниже, чтобы сэмулировать оплату и зачислить сумму на баланс.')}</p>
+            <button type="button" class="btn btn-emerald btn-block" id="simulateTopupPayBtn">
+              Подтвердить тестовое пополнение (${escapeHtml(tx.payment_amount)} ${escapeHtml(tx.payment_currency)})
+            </button>
+          </div>
+        `
+            : `
+          <div class="sandbox-box">
+            <p>Оплатите счёт в открывшемся окне Telegram / USDT-шлюза / CryptoBot. После подтверждения баланс обновится автоматически.</p>
+            ${
+              tx.payment_url
+                ? `<a href="${escapeHtml(tx.payment_url)}" target="_blank" rel="noopener" class="btn btn-primary btn-block" style="text-decoration:none;margin-bottom:8px;">Открыть счёт на оплату</a>`
+                : ''
+            }
+            <button type="button" class="btn btn-secondary btn-block" id="refreshTopupStatusBtn">Проверить пополнение</button>
+          </div>
+        `
+        }
+      `;
+
+      const simBtn = document.getElementById('simulateTopupPayBtn');
+      if (simBtn) {
+        simBtn.addEventListener('click', async () => {
+          simBtn.disabled = true;
+          simBtn.textContent = 'Зачисляем на баланс...';
+          try {
+            const res = await apiFetch(`/api/wallet/topup/${encodeURIComponent(tx.id)}/simulate-pay`, {
+              method: 'POST',
+            });
+            await loadWallet();
+            haptic('success');
+            openTopupModal(res.transaction);
+            showToast(`Баланс пополнен на +$${Number(res.transaction.amount_usd).toFixed(2)}`);
+          } catch (err) {
+            showToast(err.message);
+            simBtn.disabled = false;
+          }
+        });
+      }
+
+      const checkBtn = document.getElementById('refreshTopupStatusBtn');
+      if (checkBtn) {
+        checkBtn.addEventListener('click', async () => {
+          await loadWallet();
+          const updated = state.walletTransactions.find((x) => x.id === tx.id);
+          if (updated) openTopupModal(updated);
+        });
+      }
+    }
+
+    document.getElementById('receiptBackdrop').hidden = false;
+  }
+
+  async function submitTopup() {
+    if (!state.authenticated) {
+      openAuthModal('login', 'Войдите в личный кабинет, чтобы пополнить баланс.');
+      return;
+    }
+
+    const amountUsd = Number(document.getElementById('topupAmountInput').value);
+    if (!Number.isFinite(amountUsd) || amountUsd < 1 || amountUsd > 1000) {
+      showToast('Укажите сумму пополнения от $1 до $1000');
+      return;
+    }
+
+    const btn = document.getElementById('submitTopupBtn');
+    btn.disabled = true;
+    const prevText = btn.textContent;
+    btn.textContent = 'Создаём счёт...';
+
+    try {
+      const result = await apiFetch('/api/wallet/topup', {
+        method: 'POST',
+        body: JSON.stringify({
+          amountUsd,
+          paymentMethod: state.topupMethod,
+        }),
+      });
+
+      state.walletTransactions.unshift(result.transaction);
+      renderBalance();
+
+      if (result.payment?.method === 'stars' && result.payment?.invoiceUrl && tg?.openInvoice) {
+        tg.openInvoice(result.payment.invoiceUrl, async (status) => {
+          if (status === 'paid') {
+            haptic('success');
+            await loadWallet();
+            showToast('Баланс успешно пополнен!');
+          } else {
+            openTopupModal(result.transaction, result.payment);
+          }
+        });
+        return;
+      }
+
+      if (result.payment?.invoiceUrl && result.payment?.mode === 'live') {
+        if (tg?.openTelegramLink && result.payment.invoiceUrl.startsWith('https://t.me/')) {
+          tg.openTelegramLink(result.payment.invoiceUrl);
+        } else if (tg?.openLink) {
+          tg.openLink(result.payment.invoiceUrl);
+        } else {
+          window.open(result.payment.invoiceUrl, '_blank', 'noopener');
+        }
+      }
+
+      haptic('light');
+      openTopupModal(result.transaction, result.payment);
+    } catch (err) {
+      haptic('error');
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prevText;
+    }
+  }
+
+  async function transferReferralBonus() {
+    try {
+      const res = await apiFetch('/api/wallet/transfer-referral', { method: 'POST' });
+      await loadWallet();
+      haptic('success');
+      showToast(`Переведено $${Number(res.transaction.amount_usd).toFixed(2)} на основной баланс`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function renderProfile() {
+    const guestView = document.getElementById('profileGuestView');
+    const authedView = document.getElementById('profileAuthedView');
+
+    if (!state.authenticated || !state.user) {
+      if (guestView) guestView.hidden = false;
+      if (authedView) authedView.hidden = true;
+      return;
+    }
+
+    if (guestView) guestView.hidden = true;
+    if (authedView) authedView.hidden = false;
+
+    const u = state.user;
+    const identity = u.email ? u.email : u.username ? `@${u.username}` : 'Telegram';
 
     document.getElementById('profileAvatar').textContent = (u.first_name || 'U').charAt(0).toUpperCase();
     document.getElementById('profileName').textContent = `${u.first_name} ${u.last_name || ''}`.trim();
-    document.getElementById('profileMeta').textContent = `@${u.username || 'guest'} · ID ${u.telegram_id}`;
-    document.getElementById('profileBalance').textContent = `$${Number(u.demo_balance_usd).toFixed(2)}`;
-    document.getElementById('profileBalanceSub').textContent = `≈ ${formatUsdInSelected(u.demo_balance_usd)} · для теста покупок`;
+    document.getElementById('profileMeta').textContent = `${identity} · ID ${u.telegram_id}`;
+
+    const badgeEl = document.getElementById('profileAuthBadge');
+    if (badgeEl) {
+      badgeEl.textContent = u.auth_provider === 'telegram' || state.authMode === 'telegram' ? 'Telegram' : 'Email';
+    }
+
+    const logoutBtn = document.getElementById('logoutBtn');
+    if (logoutBtn) {
+      logoutBtn.hidden = state.authMode !== 'web';
+    }
+
+    document.getElementById('profileBalance').textContent = `$${Number(u.balance_usd || 0).toFixed(2)}`;
+    document.getElementById('profileBalanceSub').textContent = `≈ ${formatUsdInSelected(u.balance_usd || 0)} · подробнее во вкладке «Баланс»`;
 
     document.getElementById('refPctBadge').textContent = `+${state.meta?.referralBonusPct || 3}% с заказа`;
     document.getElementById('refCountValue').textContent = String(u.referral_count || 0);
     document.getElementById('refEarningsValue').textContent = `$${Number(u.referral_earnings_usd || 0).toFixed(2)}`;
     document.getElementById('refLinkInput').value = u.referral_link || '';
+  }
 
+  function renderGatewayStatusList() {
     const gw = state.meta?.gateways || {};
+    const usdtProviderLabel = gw.usdt?.providerLabel || 'Heleket';
+    const usdtNetwork = gw.usdt?.network || 'TRC20';
     const statusList = document.getElementById('gatewayStatusList');
+    if (!statusList) return;
+
     statusList.innerHTML = `
-      <li>
-        <span>Демо-кошелёк (Sandbox)</span>
-        <span class="status-pill status-delivered">Активен</span>
-      </li>
       <li>
         <span>Telegram Stars (XTR)</span>
         <span class="status-pill ${gw.stars?.live ? 'status-delivered' : 'status-pending_payment'}">
@@ -356,7 +745,13 @@
         </span>
       </li>
       <li>
-        <span>CryptoBot (USDT / TON)</span>
+        <span>USDT (${escapeHtml(usdtProviderLabel)} · ${escapeHtml(usdtNetwork)})</span>
+        <span class="status-pill ${gw.usdt?.live ? 'status-delivered' : 'status-pending_payment'}">
+          ${gw.usdt?.live ? `Live ${escapeHtml(usdtProviderLabel)}` : 'Sandbox (нужны ключи USDT)'}
+        </span>
+      </li>
+      <li>
+        <span>CryptoBot (Crypto Pay API)</span>
         <span class="status-pill ${gw.cryptobot?.live ? 'status-delivered' : 'status-pending_payment'}">
           ${gw.cryptobot?.live ? 'Live Crypto Pay' : 'Sandbox (нужен CRYPTOBOT_TOKEN)'}
         </span>
@@ -368,7 +763,33 @@
     `;
   }
 
+  function renderAdminAccess() {
+    const deniedEl = document.getElementById('adminAccessDenied');
+    const authedEl = document.getElementById('adminAuthedView');
+    const refreshBtn = document.getElementById('refreshAdminBtn');
+    const loginBtn = document.getElementById('openAuthFromAdminBtn');
+    const deniedText = document.getElementById('adminDeniedText');
+
+    const isAdmin = Boolean(state.authenticated && state.user?.is_admin);
+    if (deniedEl) deniedEl.hidden = isAdmin;
+    if (authedEl) authedEl.hidden = !isAdmin;
+    if (refreshBtn) refreshBtn.hidden = !isAdmin;
+
+    if (!isAdmin) {
+      if (loginBtn) loginBtn.hidden = state.authenticated;
+      if (deniedText) {
+        deniedText.textContent = state.authenticated
+          ? 'У вашего аккаунта нет прав администратора. Добавьте свой email в ADMIN_EMAILS или Telegram ID в ADMIN_IDS в файле .env.'
+          : 'Войдите под аккаунтом администратора (укажите Telegram ID в ADMIN_IDS или email в ADMIN_EMAILS в .env), чтобы управлять наценками и смотреть статистику.';
+      }
+      return;
+    }
+
+    renderGatewayStatusList();
+  }
+
   function renderAdmin() {
+    renderAdminAccess();
     if (!state.adminData) return;
     const { metrics, products, recentOrders } = state.adminData;
 
@@ -427,7 +848,7 @@
     haptic('light');
     state.selectedProduct = product;
     state.selectedSku = product.skus[Math.min(1, product.skus.length - 1)] || product.skus[0];
-    state.selectedPaymentMethod = 'demo';
+    state.selectedPaymentMethod = 'stars';
     state.appliedPromoCode = '';
     state.activeQuote = null;
 
@@ -512,7 +933,7 @@
   }
 
   function updatePaymentMethodButtons() {
-    document.querySelectorAll('.pay-option').forEach((btn) => {
+    document.querySelectorAll('#paymentMethodsContainer .pay-option').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.method === state.selectedPaymentMethod);
     });
   }
@@ -520,14 +941,14 @@
   async function refreshQuote() {
     if (!state.selectedProduct || !state.selectedSku) return;
     try {
-      const { quote, promoError } = await apiFetch('/api/quote', {
-        method: 'POST',
-        body: JSON.stringify({
-          productId: state.selectedProduct.id,
-          skuId: state.selectedSku.id,
-          promoCode: state.appliedPromoCode || null,
-        }),
+      const qs = new URLSearchParams({
+        productId: state.selectedProduct.id,
+        skuId: state.selectedSku.id,
       });
+      if (state.appliedPromoCode) {
+        qs.set('promoCode', state.appliedPromoCode);
+      }
+      const { quote, promoError } = await apiFetch(`/api/quote?${qs.toString()}`);
 
       state.activeQuote = quote;
 
@@ -545,22 +966,37 @@
       }
 
       // Update payment prices
-      document.getElementById('payPriceDemo').textContent = `$${quote.finalUsd.toFixed(2)}`;
-      document.getElementById('payDemoSub').textContent = `Доступно: $${Number(state.user?.demo_balance_usd || 0).toFixed(2)}`;
       document.getElementById('payPriceStars').textContent = `${quote.prices.XTR} ★`;
       document.getElementById('payPriceUsdt').textContent = `${quote.prices.USDT.toFixed(2)} USDT`;
-      document.getElementById('payPriceTon').textContent = `${quote.prices.TON.toFixed(3)} TON`;
+      document.getElementById('payPriceCryptoBot').textContent = `$${quote.finalUsd.toFixed(2)}`;
+      document.getElementById('payPriceBalance').textContent = `$${quote.finalUsd.toFixed(2)}`;
 
       const gw = state.meta?.gateways || {};
+      const usdtProviderLabel = gw.usdt?.providerLabel || 'Heleket';
+      const usdtNetwork = gw.usdt?.network || 'TRC20';
+
       document.getElementById('payStarsSub').textContent = gw.stars?.live
         ? 'Нативный инвойс Telegram'
         : 'Sandbox-инвойс (тестовая оплата)';
-      document.getElementById('payUsdtSub').textContent = gw.cryptobot?.live
-        ? 'Инвойс CryptoBot (USDT)'
-        : 'Sandbox-инвойс CryptoBot';
-      document.getElementById('payTonSub').textContent = gw.cryptobot?.live
-        ? 'Инвойс CryptoBot (TON)'
-        : 'Sandbox-инвойс CryptoBot';
+      document.getElementById('payUsdtSub').textContent = gw.usdt?.live
+        ? `${usdtProviderLabel} · сеть ${usdtNetwork}`
+        : `Sandbox (${usdtProviderLabel} · ${usdtNetwork})`;
+      document.getElementById('payCryptoBotSub').textContent = gw.cryptobot?.live
+        ? 'USDT, TON, BTC и др. в @CryptoBot'
+        : 'Sandbox-инвойс CryptoBot (USDT, TON, BTC)';
+
+      const balSub = document.getElementById('payBalanceSub');
+      if (balSub) {
+        if (!state.authenticated || !state.user) {
+          balSub.textContent = 'Войдите, чтобы оплатить с баланса';
+        } else {
+          const available = Number(state.user.balance_usd || 0);
+          balSub.textContent =
+            available >= quote.finalUsd
+              ? `Доступно: $${available.toFixed(2)} · мгновенная выдача`
+              : `Доступно: $${available.toFixed(2)} (пополните в «Баланс»)`;
+        }
+      }
 
       // Summary box
       document.getElementById('summaryItemLabel').textContent = `${state.selectedProduct.title} · ${state.selectedSku.label}`;
@@ -582,14 +1018,14 @@
 
   function getActiveMethodTotalText(quote) {
     switch (state.selectedPaymentMethod) {
-      case 'demo':
-        return `$${quote.finalUsd.toFixed(2)} (≈ ${quote.prices.RUB.toLocaleString('ru-RU')} ₽)`;
       case 'stars':
         return `${quote.prices.XTR} ★`;
-      case 'cryptobot_usdt':
+      case 'usdt':
         return `${quote.prices.USDT.toFixed(2)} USDT`;
-      case 'cryptobot_ton':
-        return `${quote.prices.TON.toFixed(3)} TON`;
+      case 'cryptobot':
+        return `$${quote.finalUsd.toFixed(2)} (CryptoBot)`;
+      case 'balance':
+        return `$${quote.finalUsd.toFixed(2)} (с баланса)`;
       default:
         return `$${quote.finalUsd.toFixed(2)}`;
     }
@@ -610,6 +1046,11 @@
     const btn = document.getElementById('submitOrderBtn');
     if (!state.selectedProduct || !state.selectedSku) return;
 
+    if (!state.authenticated) {
+      openAuthModal('register', 'Войдите или зарегистрируйтесь, чтобы оформить заказ и сохранить его в своём личном кабинете.');
+      return;
+    }
+
     const targetPayload = collectTargetPayload();
     btn.disabled = true;
     const prevText = btn.textContent;
@@ -628,9 +1069,12 @@
       });
 
       if (result.wallet && state.user) {
-        state.user.demo_balance_usd = result.wallet.demo_balance_usd;
+        state.user.balance_usd = result.wallet.balance_usd;
+        state.user.referral_balance_usd = result.wallet.referral_balance_usd;
         renderHeader();
+        renderBalance();
         renderProfile();
+        loadWallet();
       }
 
       // Add or update order in state
@@ -653,10 +1097,12 @@
         return;
       }
 
-      // If Live CryptoBot invoice URL is returned
+      // If Live USDT gateway or CryptoBot invoice URL is returned
       if (result.payment?.invoiceUrl && result.payment?.mode === 'live') {
         if (tg?.openTelegramLink && result.payment.invoiceUrl.startsWith('https://t.me/')) {
           tg.openTelegramLink(result.payment.invoiceUrl);
+        } else if (tg?.openLink) {
+          tg.openLink(result.payment.invoiceUrl);
         } else {
           window.open(result.payment.invoiceUrl, '_blank', 'noopener');
         }
@@ -721,6 +1167,7 @@
         ${codeBlock}
         <div class="receipt-details">
           <div class="receipt-row"><span>Товар</span><span>${escapeHtml(order.product_title)} · ${escapeHtml(order.sku_label)}</span></div>
+          <div class="receipt-row"><span>Способ</span><span>${escapeHtml(paymentMethodLabel(order.payment_method))}</span></div>
           <div class="receipt-row"><span>Оплата</span><span>${escapeHtml(order.payment_amount)} ${escapeHtml(order.payment_currency)}</span></div>
           ${order.promo_code ? `<div class="receipt-row"><span>Промокод</span><span>${escapeHtml(order.promo_code)}</span></div>` : ''}
           ${order.supplier_tx_id ? `<div class="receipt-row"><span>ID транзакции</span><span class="mono-id">${escapeHtml(order.supplier_tx_id)}</span></div>` : ''}
@@ -733,9 +1180,11 @@
         copyBtn.addEventListener('click', () => copyText(res.code, 'Код активации скопирован'));
       }
     } else {
+      const extId = String(order.external_payment_id || '');
       const isSandbox =
-        String(order.external_payment_id || '').startsWith('stars_sim_') ||
-        String(order.external_payment_id || '').startsWith('cb_sim_');
+        extId.startsWith('stars_sim_') ||
+        extId.startsWith('usdt_sim_') ||
+        extId.startsWith('cb_sim_');
 
       body.innerHTML = `
         <div class="receipt-status-banner pending">
@@ -744,7 +1193,7 @@
         </div>
         <div class="receipt-details">
           <div class="receipt-row"><span>Товар</span><span>${escapeHtml(order.product_title)} · ${escapeHtml(order.sku_label)}</span></div>
-          <div class="receipt-row"><span>Способ</span><span>${escapeHtml(order.payment_method)}</span></div>
+          <div class="receipt-row"><span>Способ</span><span>${escapeHtml(paymentMethodLabel(order.payment_method))}</span></div>
         </div>
         ${
           isSandbox
@@ -758,7 +1207,7 @@
         `
             : `
           <div class="sandbox-box">
-            <p>Оплатите счёт в открывшемся окне Telegram / CryptoBot. Как только платёж подтвердится, товар появится здесь и придёт сообщением от бота.</p>
+            <p>Оплатите счёт в открывшемся окне Telegram / USDT-шлюза / CryptoBot. Как только платёж подтвердится, товар появится здесь и придёт сообщением от бота.</p>
             ${
               order.payment_url
                 ? `<a href="${escapeHtml(order.payment_url)}" target="_blank" rel="noopener" class="btn btn-primary btn-block" style="text-decoration:none;margin-bottom:8px;">Открыть счёт на оплату</a>`
@@ -805,6 +1254,102 @@
     document.getElementById('receiptBackdrop').hidden = true;
   }
 
+  // --- Auth (Login / Register / Logout) ---
+  function setAuthFormMode(scope, mode) {
+    state.authFormMode[scope] = mode;
+    const isRegister = mode === 'register';
+
+    document.querySelectorAll(`.auth-tab[data-auth-scope="${scope}"]`).forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.authMode === mode);
+    });
+
+    const prefix = scope === 'modal' ? 'modalAuth' : 'profileAuth';
+    const nameGroup = document.getElementById(`${prefix}NameGroup`);
+    const passInput = document.getElementById(`${prefix}Password`);
+    const submitBtn = document.getElementById(`${prefix}SubmitBtn`);
+    const errEl = document.getElementById(`${prefix}Error`);
+
+    if (nameGroup) nameGroup.hidden = !isRegister;
+    if (passInput) passInput.autocomplete = isRegister ? 'new-password' : 'current-password';
+    if (submitBtn) submitBtn.textContent = isRegister ? 'Создать личный кабинет' : 'Войти в кабинет';
+    if (errEl) errEl.hidden = true;
+  }
+
+  function openAuthModal(mode = 'login', subtitle = '') {
+    setAuthFormMode('modal', mode);
+    const subEl = document.getElementById('authModalSubtitle');
+    if (subEl && subtitle) {
+      subEl.textContent = subtitle;
+    }
+    const errEl = document.getElementById('modalAuthError');
+    if (errEl) errEl.hidden = true;
+    document.getElementById('authBackdrop').hidden = false;
+  }
+
+  function closeAuthModal() {
+    document.getElementById('authBackdrop').hidden = true;
+  }
+
+  async function handleAuthSubmit(scope, event) {
+    event.preventDefault();
+    const mode = state.authFormMode[scope] || 'login';
+    const prefix = scope === 'modal' ? 'modalAuth' : 'profileAuth';
+
+    const email = document.getElementById(`${prefix}Email`).value.trim();
+    const password = document.getElementById(`${prefix}Password`).value;
+    const firstName = document.getElementById(`${prefix}Name`)?.value.trim() || '';
+    const errEl = document.getElementById(`${prefix}Error`);
+    const submitBtn = document.getElementById(`${prefix}SubmitBtn`);
+
+    errEl.hidden = true;
+    submitBtn.disabled = true;
+    const prevText = submitBtn.textContent;
+    submitBtn.textContent = mode === 'register' ? 'Создаём аккаунт...' : 'Выполняем вход...';
+
+    try {
+      const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
+      const payload = mode === 'register' ? { email, password, firstName } : { email, password };
+      const res = await apiFetch(endpoint, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+
+      document.getElementById(`${prefix}Password`).value = '';
+      closeAuthModal();
+      await loadBootstrap();
+      haptic('success');
+      showToast(
+        mode === 'register'
+          ? `Личный кабинет создан, ${res.user.first_name}!`
+          : `С возвращением, ${res.user.first_name}!`
+      );
+    } catch (err) {
+      haptic('error');
+      errEl.textContent = err.message;
+      errEl.hidden = false;
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = prevText;
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+      state.authenticated = false;
+      state.authMode = 'guest';
+      state.user = null;
+      state.orders = [];
+      state.walletTransactions = [];
+      state.adminData = null;
+      await loadBootstrap();
+      haptic('light');
+      showToast('Вы вышли из личного кабинета');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   // --- Navigation ---
   function switchTab(tabName) {
     state.activeTab = tabName;
@@ -818,7 +1363,12 @@
 
     if (tabName === 'admin') {
       loadAdminStats();
-    } else if (tabName === 'orders') {
+    } else if (tabName === 'balance') {
+      renderBalance();
+      if (state.authenticated) {
+        loadWallet();
+      }
+    } else if (tabName === 'orders' && state.authenticated) {
       apiFetch('/api/orders')
         .then((d) => {
           state.orders = d.orders;
@@ -837,6 +1387,7 @@
         document.querySelectorAll('.cur-btn').forEach((b) => b.classList.toggle('active', b === btn));
         renderHeader();
         renderCatalog();
+        renderBalance();
         renderProfile();
         if (!document.getElementById('checkoutBackdrop').hidden) {
           renderSkuGrid();
@@ -850,8 +1401,80 @@
       setTheme(current === 'dark' ? 'light' : 'dark');
     });
 
-    // Header balance -> Profile
-    document.getElementById('headerBalanceBtn').addEventListener('click', () => switchTab('profile'));
+    // Header balance/account chip -> Balance tab or Login modal
+    document.getElementById('headerBalanceBtn').addEventListener('click', () => {
+      if (state.authenticated) {
+        switchTab('balance');
+      } else {
+        openAuthModal('login', 'Войдите или создайте личный аккаунт, чтобы оформлять заказы и управлять балансом.');
+      }
+    });
+
+    // Auth tabs & forms
+    document.querySelectorAll('.auth-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setAuthFormMode(btn.dataset.authScope, btn.dataset.authMode);
+      });
+    });
+
+    document.getElementById('profileAuthForm').addEventListener('submit', (e) => handleAuthSubmit('profile', e));
+    document.getElementById('modalAuthForm').addEventListener('submit', (e) => handleAuthSubmit('modal', e));
+    document.getElementById('closeAuthModalBtn').addEventListener('click', closeAuthModal);
+    document.getElementById('authBackdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'authBackdrop') closeAuthModal();
+    });
+    document.getElementById('openAuthFromOrdersBtn').addEventListener('click', () => {
+      openAuthModal('login', 'Войдите в свой аккаунт, чтобы увидеть историю заказов и купленные коды.');
+    });
+    document.getElementById('openAuthFromBalanceBtn').addEventListener('click', () => {
+      openAuthModal('login', 'Войдите в свой аккаунт, чтобы пополнить баланс и видеть историю операций.');
+    });
+    document.getElementById('openAuthFromAdminBtn').addEventListener('click', () => {
+      openAuthModal('login', 'Войдите в аккаунт администратора для доступа к разделу «Управление».');
+    });
+    document.getElementById('logoutBtn').addEventListener('click', handleLogout);
+
+    // Balance tab actions
+    document.getElementById('refreshBalanceBtn').addEventListener('click', async () => {
+      await loadWallet();
+      showToast('Баланс обновлён');
+    });
+    document.getElementById('transferBonusBtn').addEventListener('click', transferReferralBonus);
+    document.getElementById('goBalanceFromProfileBtn').addEventListener('click', () => switchTab('balance'));
+
+    document.getElementById('topupPresets').addEventListener('click', (e) => {
+      const btn = e.target.closest('.preset-chip');
+      if (!btn) return;
+      const val = Number(btn.dataset.amount);
+      if (!Number.isFinite(val)) return;
+      state.topupAmountUsd = val;
+      document.getElementById('topupAmountInput').value = String(val);
+      updateTopupPreview();
+    });
+
+    document.getElementById('topupAmountInput').addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      if (Number.isFinite(val) && val > 0) {
+        state.topupAmountUsd = val;
+        updateTopupPreview();
+      }
+    });
+
+    document.getElementById('topupMethodsContainer').addEventListener('click', (e) => {
+      const btn = e.target.closest('.pay-option');
+      if (!btn) return;
+      state.topupMethod = btn.dataset.topupMethod;
+      updateTopupPreview();
+    });
+
+    document.getElementById('submitTopupBtn').addEventListener('click', submitTopup);
+
+    document.getElementById('walletTxList').addEventListener('click', (e) => {
+      const row = e.target.closest('.tx-row');
+      if (!row) return;
+      const tx = state.walletTransactions.find((x) => x.id === row.dataset.txId);
+      if (tx) openTopupModal(tx);
+    });
 
     // Search
     document.getElementById('searchInput').addEventListener('input', (e) => {
@@ -952,6 +1575,7 @@
     });
 
     document.getElementById('refreshOrdersBtn').addEventListener('click', async () => {
+      if (!state.authenticated) return;
       const data = await apiFetch('/api/orders');
       state.orders = data.orders;
       renderOrders();
@@ -961,18 +1585,6 @@
     document.getElementById('goCatalogFromOrdersBtn').addEventListener('click', () => switchTab('catalog'));
 
     // Profile actions
-    document.getElementById('demoTopupBtn').addEventListener('click', async () => {
-      const data = await apiFetch('/api/wallet/demo-topup', {
-        method: 'POST',
-        body: JSON.stringify({ amount: 100 }),
-      });
-      state.user.demo_balance_usd = data.demo_balance_usd;
-      renderHeader();
-      renderProfile();
-      haptic('success');
-      showToast('Демо-баланс пополнен на +$100');
-    });
-
     document.getElementById('copyRefLinkBtn').addEventListener('click', () => {
       copyText(document.getElementById('refLinkInput').value, 'Реферальная ссылка скопирована');
     });

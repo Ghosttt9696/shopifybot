@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { getDb, upsertUser } from '../db/database.js';
+import { getUserBySessionToken, parseCookies } from '../services/authService.js';
 
 /**
  * Verifies Telegram Mini App `initData` according to Telegram WebApp documentation:
@@ -63,14 +64,32 @@ export function verifyTelegramInitData(initData, botToken, maxAgeSec = 86400) {
   };
 }
 
+export function extractSessionToken(req) {
+  const cookies = parseCookies(req.headers.cookie || '');
+  if (cookies[config.auth.cookieName]) {
+    return cookies[config.auth.cookieName];
+  }
+  const authHeader = String(req.headers.authorization || '');
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  return '';
+}
+
 /**
- * Express middleware authenticating requests from Telegram WebApp or local demo sandbox.
+ * Express middleware resolving the current user from:
+ * 1) Verified Telegram Mini App `initData`
+ * 2) Web account `HttpOnly` session cookie (or Bearer token)
+ * 3) Explicit dev/test `X-Demo-User-Id` header (only when ALLOW_DEMO_AUTH=true)
+ * Otherwise sets `req.user = null` and `req.authMode = 'guest'` so guests can browse
+ * the catalog without sharing a single account.
  */
 export function telegramAuthMiddleware(req, res, next) {
   const db = getDb();
   const initData = req.headers['x-telegram-init-data'] || '';
   const startParamHeader = req.headers['x-start-param'] || req.query.startapp || '';
 
+  // 1. Telegram Mini App authenticated session
   if (initData && config.telegram.botToken) {
     const verification = verifyTelegramInitData(String(initData), config.telegram.botToken);
     if (!verification.valid) {
@@ -84,23 +103,48 @@ export function telegramAuthMiddleware(req, res, next) {
     return next();
   }
 
-  if (!config.telegram.allowDemoAuth) {
-    return res.status(401).json({
-      error: 'Telegram WebApp authentication required',
-    });
+  // 2. Web personal account session (Email + Password)
+  const sessionToken = extractSessionToken(req);
+  if (sessionToken) {
+    const sessionUser = getUserBySessionToken(db, sessionToken);
+    if (sessionUser) {
+      req.authMode = 'web';
+      req.sessionToken = sessionToken;
+      req.user = sessionUser;
+      return next();
+    }
   }
 
-  const demoUserId = Number(req.headers['x-demo-user-id'] || 1000001);
-  const safeId = Number.isFinite(demoUserId) && demoUserId > 0 ? demoUserId : 1000001;
-  const demoUser = {
-    id: safeId,
-    username: safeId === 1000001 ? 'demo_gamer' : `user_${safeId}`,
-    first_name: safeId === 1000001 ? 'Алексей' : `Игрок ${safeId}`,
-    last_name: safeId === 1000001 ? '(Demo)' : '',
-  };
+  // 3. Explicit dev/test user header (never auto-used by regular browser visitors)
+  const explicitDemoId = req.headers['x-demo-user-id'];
+  if (config.telegram.allowDemoAuth && explicitDemoId) {
+    const parsedId = Number(explicitDemoId);
+    if (Number.isFinite(parsedId) && parsedId > 0) {
+      const demoUser = {
+        id: parsedId,
+        username: parsedId === 1000001 ? 'demo_gamer' : `user_${parsedId}`,
+        first_name: parsedId === 1000001 ? 'Алексей' : `Игрок ${parsedId}`,
+        last_name: parsedId === 1000001 ? '(Demo)' : '',
+      };
+      req.authMode = 'demo';
+      req.user = upsertUser(db, demoUser, String(startParamHeader));
+      return next();
+    }
+  }
 
-  req.authMode = 'demo';
-  req.user = upsertUser(db, demoUser, String(startParamHeader));
+  // 4. Unauthenticated guest
+  req.authMode = 'guest';
+  req.user = null;
+  return next();
+}
+
+export function requireAuthMiddleware(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({
+      error: 'Войдите в личный кабинет или зарегистрируйтесь',
+      code: 'AUTH_REQUIRED',
+    });
+  }
   return next();
 }
 

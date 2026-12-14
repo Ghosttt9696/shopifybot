@@ -6,6 +6,7 @@ import {
   hydrateOrder,
   setOrderNotificationHandler,
 } from '../services/orderService.js';
+import { completeBalanceTopup } from '../services/walletService.js';
 
 let activeBot = null;
 
@@ -69,7 +70,7 @@ export function createTelegramBot() {
       ``,
       `• Steam, PUBG Mobile, Genshin Impact, Valorant`,
       `• PlayStation Store (TR), Apple (US), Xbox Game Pass, Roblox`,
-      `• Оплата через Telegram Stars ⭐, USDT/TON (CryptoBot) и демо-баланс`,
+      `• Оплата через Telegram Stars ⭐, USDT и CryptoBot`,
       `• Реферальная программа: <b>${Math.round(config.referralBonusRate * 100)}%</b> с каждой покупки друзей`,
     ].join('\n');
 
@@ -135,6 +136,22 @@ export function createTelegramBot() {
     try {
       const payload = JSON.parse(ctx.preCheckoutQuery.invoice_payload || '{}');
       const db = getDb();
+
+      if (String(payload.orderId || '').startsWith('TOP-')) {
+        const tx = db.prepare('SELECT * FROM wallet_transactions WHERE id = ?').get(payload.orderId);
+        if (!tx) {
+          return ctx.answerPreCheckoutQuery(false, {
+            error_message: 'Счёт на пополнение не найден или устарел.',
+          });
+        }
+        if (tx.status === 'completed') {
+          return ctx.answerPreCheckoutQuery(false, {
+            error_message: 'Этот счёт уже оплачен.',
+          });
+        }
+        return ctx.answerPreCheckoutQuery(true);
+      }
+
       const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(payload.orderId);
 
       if (!order) {
@@ -165,6 +182,15 @@ export function createTelegramBot() {
       const payload = JSON.parse(sp.invoice_payload || '{}');
       if (!payload.orderId) return;
 
+      if (String(payload.orderId).startsWith('TOP-')) {
+        const result = completeBalanceTopup(payload.orderId, sp.telegram_payment_charge_id);
+        await ctx.reply(
+          `✅ <b>Баланс пополнен на $${Number(result.transaction.amount_usd).toFixed(2)}!</b>\nТекущий баланс: <b>$${Number(result.balance_usd).toFixed(2)}</b>`,
+          { parse_mode: 'HTML' }
+        );
+        return;
+      }
+
       await completePaymentAndFulfill(payload.orderId, sp.telegram_payment_charge_id);
     } catch (err) {
       console.error('[Bot] successful_payment error:', err);
@@ -179,6 +205,9 @@ export function createTelegramBot() {
   // Wire delivery notification hook so orders completed from Mini App also message the user in Telegram
   setOrderNotificationHandler(async (order) => {
     if (!activeBot || !order?.user_id) return;
+    const db = getDb();
+    const owner = db.prepare('SELECT telegram_linked FROM users WHERE telegram_id = ?').get(order.user_id);
+    if (!owner || !owner.telegram_linked) return;
     await activeBot.api.sendMessage(order.user_id, formatOrderMessage(order), {
       parse_mode: 'HTML',
     });

@@ -15,7 +15,6 @@ export function convertFromUsd(usdAmount) {
     RUB: Math.ceil(usd * config.fx.RUB),
     XTR: Math.max(1, Math.ceil(usd * config.fx.XTR)),
     USDT: usd,
-    TON: round4(usd * config.fx.TON),
   };
 }
 
@@ -56,15 +55,18 @@ export function calculateQuote({ sku, product, promo = null }) {
 
 export function getPaymentAmountForMethod(quote, paymentMethod) {
   switch (paymentMethod) {
-    case 'demo':
-      return { currency: 'USD', amount: quote.finalUsd };
     case 'stars':
       return { currency: 'XTR', amount: quote.prices.XTR };
-    case 'cryptobot_usdt':
+    case 'usdt':
       return { currency: 'USDT', amount: quote.prices.USDT };
-    case 'cryptobot_ton':
-      return { currency: 'TON', amount: quote.prices.TON };
+    case 'cryptobot':
+      return { currency: 'USD', amount: quote.finalUsd };
+    case 'balance':
+      return { currency: 'USD', amount: quote.finalUsd };
     default:
-      throw new Error(`Unsupported payment method: ${paymentMethod}`);
+      throw Object.assign(
+        new Error('Неподдерживаемый способ оплаты. Доступны: Telegram Stars, USDT, CryptoBot и Баланс.'),
+        { statusCode: 400 }
+      );
   }
 }

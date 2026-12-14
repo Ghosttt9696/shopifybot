@@ -25,21 +25,25 @@ export function verifyCryptoBotSignature(rawBody, signatureHeader, token = confi
 }
 
 /**
- * CryptoBot (Crypto Pay API) integration for USDT and TON payments.
+ * CryptoBot (Crypto Pay API) integration — creates a unified USD invoice
+ * allowing the customer to pay in any accepted cryptocurrency (USDT, TON, BTC, ETH, etc.).
  */
 export const cryptoBotPayment = {
   isLiveConfigured() {
     return Boolean(config.cryptoBot.token);
   },
 
-  async createInvoice({ order, product, sku, asset, amount }) {
+  async createInvoice({ order, product, sku, amount }) {
+    const acceptedAssets = config.cryptoBot.acceptedAssets;
+
     if (!this.isLiveConfigured()) {
       return {
         mode: 'sandbox',
         externalPaymentId: `cb_sim_${order.id}`,
         invoiceUrl: null,
-        amount,
-        currency: asset,
+        amount: Number(amount),
+        currency: 'USD',
+        acceptedAssets,
         note: 'CRYPTOBOT_TOKEN не задан — доступен режим симуляции оплаты CryptoBot.',
       };
     }
@@ -51,7 +55,9 @@ export const cryptoBotPayment = {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        asset,
+        currency_type: 'fiat',
+        fiat: 'USD',
+        accepted_assets: acceptedAssets,
         amount: String(amount),
         description: `KämilPay: ${product.title} — ${sku.label} (${order.id})`,
         payload: JSON.stringify({ orderId: order.id, userId: order.user_id }),
@@ -71,7 +77,8 @@ export const cryptoBotPayment = {
       externalPaymentId: String(data.result.invoice_id),
       invoiceUrl: data.result.mini_app_invoice_url || data.result.bot_invoice_url || data.result.pay_url,
       amount: Number(data.result.amount),
-      currency: data.result.asset,
+      currency: data.result.fiat || data.result.asset || 'USD',
+      acceptedAssets,
     };
   },
 };

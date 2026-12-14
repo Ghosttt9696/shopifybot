@@ -1,20 +1,23 @@
 # KämilPay — Telegram Mini App для пополнения игр и подарочных карт
 
-Полноценный рабочий MVP агрегатора цифровых товаров в Telegram: витрина Telegram Mini App, REST API, база данных SQLite, бот на `grammY`, платежи **Telegram Stars (XTR)**, **CryptoBot (USDT / TON)** и **Демо-кошелёк**, адаптер поставщиков (**Sandbox** + готовый клиент **Reloadly API**), реферальная CPA-программа и админ-панель управления наценкой.
+Полноценный рабочий MVP агрегатора цифровых товаров в Telegram: витрина Telegram Mini App, REST API, база данных SQLite, бот на `grammY`, платежи **Telegram Stars (XTR)**, **USDT (Heleket / Cryptomus / NOWPayments)** и **CryptoBot**, адаптер поставщиков (**Sandbox** + готовый клиент **Reloadly API**), реферальная CPA-программа и админ-панель управления наценкой.
 
 ---
 
 ## Возможности MVP
 
-- **Витрина Telegram Mini App (`public/`)**:
-  - 8 категорийных позиций (Steam, PUBG Mobile UC, PlayStation Store TR, Genshin Impact, Apple Gift Card US, Xbox Game Pass Ultimate, Roblox, Valorant VP) и 31 номинал (SKU).
-  - Поиск, фильтрация по категориям и регионам (`RU/CIS`, `Global`, `TR`, `US`), переключение валюты (`₽`, `$`, `★`), светлая и тёмная тема.
-  - Динамическая валидация полей аккаунта (логин Steam, Player ID PUBG, UID + сервер Genshin Impact, Riot ID).
-  - Промокоды (`WELCOME5`, `GAMER10`, `VIP15`) с пересчётом цены и маржи в реальном времени.
+- **5 разделов приложения (`public/`)**:
+  - **Магазин (Витрина)** — 8 категорийных позиций (Steam, PUBG Mobile UC, PlayStation Store TR, Genshin Impact, Apple Gift Card US, Xbox Game Pass Ultimate, Roblox, Valorant VP) и 31 номинал (SKU), поиск, фильтры, промокоды (`WELCOME5`, `GAMER10`, `VIP15`), светлая/тёмная тема.
+  - **Заказы** — личная история покупок, статусы оплаты и выданные цифровые коды.
+  - **Баланс** — личный счёт, пополнение через Stars / USDT / CryptoBot, перевод партнёрских бонусов, история операций и мгновенная оплата товаров с внутреннего баланса.
+  - **Профиль** — вход/регистрация по Email + пароль (`scrypt` + `HttpOnly`-сессии) в браузере или автоматический вход по `Telegram.WebApp.initData` в Mini App, партнёрская программа (CPA), промокоды и выход.
+  - **Управление** — панель владельца (GMV, чистая прибыль, маржа, живое редактирование наценок %, статус платёжных шлюзов, последние заказы).
 - **Платёжные шлюзы (`src/services/payments/`)**:
-  - **Демо-баланс**: работает сразу из коробки без API-ключей для мгновенного тестирования всей воронки.
   - **Telegram Stars (`XTR`)**: генерация ссылок `createInvoiceLink`, обработка `pre_checkout_query` и `successful_payment` в боте, нативное открытие через `Telegram.WebApp.openInvoice`.
-  - **CryptoBot (`USDT` / `TON`)**: создание счетов через Crypto Pay API + криптографическая проверка подписи webhook (`crypto-pay-api-signature` HMAC-SHA256).
+  - **USDT (`Heleket` / `Cryptomus` / `NOWPayments`)**: создание счетов в USDT через внешний крипто-шлюз (настраивается через `USDT_GATEWAY_PROVIDER` и `USDT_NETWORK`) + криптографическая проверка подписи webhook (`/webhooks/usdt`).
+  - **CryptoBot (`Crypto Pay API`)**: единый счёт в USD с выбором любой доступной криптовалюты внутри `@CryptoBot` (`USDT`, `TON`, `BTC`, `ETH` и др.) + проверка подписи webhook (`crypto-pay-api-signature` HMAC-SHA256).
+  - **Внутренний баланс**: мгновенная оплата заказов со счёта с атомарным списанием, записью в историю операций и автоматическим возвратом при сбое выдачи.
+  - **Sandbox-режим**: при отсутствии боевых токенов в `.env` для каждого шлюза доступна кнопка симуляции оплаты прямо в чеке.
 - **Поставщики выдачи (`src/services/suppliers/`)**:
   - `mockSupplier.js` — мгновенная выдача реалистичных кодов активации и квитанций пополнения в Sandbox-режиме.
   - `reloadlySupplier.js` — готовый OAuth2 + REST адаптер под **Reloadly Gift Cards API** (переключается через `SUPPLIER_MODE=reloadly`).
@@ -35,7 +38,7 @@ cp .env.example .env
 npm start
 ```
 
-Откройте `http://localhost:3000` — приложение сразу работает в **Sandbox Preview** (с тестовым балансом `$250`, правами администратора и симуляцией Stars / CryptoBot).
+Откройте `http://localhost:3000` — приложение сразу работает в **Sandbox Preview** (с правами администратора и симуляцией оплаты через Stars, USDT и CryptoBot).
 
 Запуск автотестов:
 
@@ -57,10 +60,16 @@ npm test
    ALLOW_DEMO_AUTH=false
    ```
 3. **Telegram Stars (XTR)** заработают автоматически при наличии `BOT_TOKEN` (`provider_token` для цифровых товаров в Stars пустой — это уже настроено).
-4. **CryptoBot (USDT / TON)**:
+4. **USDT (Heleket / Cryptomus / NOWPayments)**:
+   - Выберите провайдера в `USDT_GATEWAY_PROVIDER` (`heleket`, `cryptomus` или `nowpayments`) и сеть в `USDT_NETWORK` (например, `TRC20`, `TON`, `BEP20`).
+   - Для **Heleket / Cryptomus** укажите `USDT_GATEWAY_MERCHANT_ID` и `USDT_GATEWAY_API_KEY`.
+   - Для **NOWPayments** укажите `USDT_GATEWAY_API_KEY` и `USDT_GATEWAY_IPN_SECRET`.
+   - Укажите Webhook / IPN URL: `https://your-domain.com/webhooks/usdt`.
+5. **CryptoBot (Crypto Pay API)**:
    - Создайте приложение в `@CryptoBot` (или `@CryptoTestnetBot`), вставьте токен в `CRYPTOBOT_TOKEN`.
+   - При необходимости настройте список доступных криптовалют в `CRYPTOBOT_ACCEPTED_ASSETS`.
    - Укажите Webhook URL: `https://your-domain.com/webhooks/cryptobot`.
-5. **Подключение боевого поставщика (Reloadly)**:
+6. **Подключение боевого поставщика (Reloadly)**:
    - Получите `RELOADLY_CLIENT_ID` и `RELOADLY_CLIENT_SECRET`, установите `SUPPLIER_MODE=reloadly` и пропишите реальные ID товаров в поле `external_sku_id` таблицы `skus`.
 
 ---
@@ -79,11 +88,11 @@ src/
 ├── services/
 │   ├── pricing.js              # Наценка, промокоды, конвертация валют, чистая прибыль
 │   ├── orderService.js         # Жизненный цикл заказа, выдача, реферальный бонус
-│   ├── payments/               # Telegram Stars (XTR) и CryptoBot (USDT/TON)
+│   ├── payments/               # Telegram Stars (XTR), USDT Gateway и CryptoBot
 │   └── suppliers/              # Mock-поставщик и адаптер Reloadly API
 ├── routes/
-│   ├── api.js                  # Storefront, Checkout, Wallet и Admin API
-│   └── webhooks.js             # Webhook CryptoBot с проверкой подписи
+│   ├── api.js                  # Storefront, Checkout и Admin API
+│   └── webhooks.js             # Вебхуки CryptoBot и USDT-шлюза с проверкой подписи
 └── bot/
     └── bot.js                  # grammY бот (/start, /orders, /admin, Stars)
 public/                         # Telegram Mini App (HTML + Vanilla CSS + JS)

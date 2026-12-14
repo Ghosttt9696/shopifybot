@@ -4,6 +4,7 @@ import { getDb } from '../db/database.js';
 import { calculateQuote, getPaymentAmountForMethod, round2 } from './pricing.js';
 import { getActiveSupplier } from './suppliers/index.js';
 import { telegramStarsPayment } from './payments/telegramStars.js';
+import { usdtGatewayPayment } from './payments/usdtGateway.js';
 import { cryptoBotPayment } from './payments/cryptoBot.js';
 
 let orderNotificationHandler = null;
@@ -129,17 +130,25 @@ export async function createOrder({
   const quote = calculateQuote({ sku, product, promo });
   const paymentSpec = getPaymentAmountForMethod(quote, paymentMethod);
 
-  if (paymentMethod === 'demo') {
-    const freshUser = db.prepare('SELECT * FROM users WHERE telegram_id = ?').get(user.telegram_id);
-    if (!freshUser || freshUser.demo_balance_usd < quote.finalUsd) {
+  const orderId = generateOrderId();
+
+  // Atomic balance debit guard before order creation when paying from internal balance
+  if (paymentMethod === 'balance') {
+    const debitInfo = db
+      .prepare(`
+        UPDATE users
+        SET balance_usd = ROUND(balance_usd - ?, 2), updated_at = datetime('now')
+        WHERE telegram_id = ? AND balance_usd >= ?
+      `)
+      .run(quote.finalUsd, user.telegram_id, quote.finalUsd);
+
+    if (debitInfo.changes === 0) {
       throw Object.assign(
-        new Error('Недостаточно средств на демо-балансе. Пополните его в разделе «Профиль».'),
+        new Error('Недостаточно средств на балансе. Пополните счёт в разделе «Баланс».'),
         { statusCode: 400 }
       );
     }
   }
-
-  const orderId = generateOrderId();
 
   db.prepare(`
     INSERT INTO orders (
@@ -168,26 +177,64 @@ export async function createOrder({
 
   let orderRow = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
 
-  // Method 1: Instant Demo Wallet Payment
-  if (paymentMethod === 'demo') {
+  // Method 0: Internal Balance Payment (instant)
+  if (paymentMethod === 'balance') {
     db.prepare(`
-      UPDATE users
-      SET demo_balance_usd = ROUND(demo_balance_usd - ?, 2), updated_at = datetime('now')
-      WHERE telegram_id = ?
-    `).run(quote.finalUsd, user.telegram_id);
+      INSERT INTO wallet_transactions (
+        id, user_id, type, amount_usd, payment_method, payment_currency, payment_amount, status, description
+      ) VALUES (?, ?, 'purchase', ?, 'balance', 'USD', ?, 'completed', ?)
+    `).run(
+      `PAY-${orderId}`,
+      user.telegram_id,
+      -quote.finalUsd,
+      quote.finalUsd,
+      `Оплата заказа: ${product.title} (${sku.label})`
+    );
 
-    const deliveredOrder = await completePaymentAndFulfill(orderId, `demo_${orderId}`);
-    return {
-      order: deliveredOrder,
-      payment: {
-        method: 'demo',
-        mode: 'instant',
-        paid: true,
-      },
-    };
+    try {
+      const deliveredOrder = await completePaymentAndFulfill(orderId, `bal_${orderId}`);
+      const updatedUser = db
+        .prepare('SELECT balance_usd, referral_balance_usd FROM users WHERE telegram_id = ?')
+        .get(user.telegram_id);
+
+      return {
+        order: deliveredOrder,
+        payment: {
+          method: 'balance',
+          mode: 'instant',
+          paid: true,
+          amount: quote.finalUsd,
+          currency: 'USD',
+        },
+        wallet: {
+          balance_usd: round2(updatedUser?.balance_usd || 0),
+          referral_balance_usd: round2(updatedUser?.referral_balance_usd || 0),
+        },
+      };
+    } catch (err) {
+      // Automatic refund if supplier fulfillment failed
+      db.prepare(`
+        UPDATE users
+        SET balance_usd = ROUND(balance_usd + ?, 2), updated_at = datetime('now')
+        WHERE telegram_id = ?
+      `).run(quote.finalUsd, user.telegram_id);
+
+      db.prepare(`
+        INSERT OR IGNORE INTO wallet_transactions (
+          id, user_id, type, amount_usd, payment_method, payment_currency, payment_amount, status, description
+        ) VALUES (?, ?, 'refund', ?, 'balance', 'USD', ?, 'completed', ?)
+      `).run(
+        `REFUND-${orderId}`,
+        user.telegram_id,
+        quote.finalUsd,
+        quote.finalUsd,
+        `Возврат за заказ ${orderId}`
+      );
+      throw err;
+    }
   }
 
-  // Method 2: Telegram Stars (XTR)
+  // Method 1: Telegram Stars (XTR)
   if (paymentMethod === 'stars') {
     const invoice = await telegramStarsPayment.createInvoice({
       order: orderRow,
@@ -212,14 +259,12 @@ export async function createOrder({
     };
   }
 
-  // Method 3: CryptoBot (USDT / TON)
-  if (paymentMethod === 'cryptobot_usdt' || paymentMethod === 'cryptobot_ton') {
-    const asset = paymentMethod === 'cryptobot_ton' ? 'TON' : 'USDT';
-    const invoice = await cryptoBotPayment.createInvoice({
+  // Method 2: USDT Crypto Gateway (Heleket / Cryptomus / NOWPayments)
+  if (paymentMethod === 'usdt') {
+    const invoice = await usdtGatewayPayment.createInvoice({
       order: orderRow,
       product,
       sku,
-      asset,
       amount: paymentSpec.amount,
     });
 
@@ -233,13 +278,38 @@ export async function createOrder({
     return {
       order: hydrateOrder(orderRow),
       payment: {
-        method: paymentMethod,
+        method: 'usdt',
         ...invoice,
       },
     };
   }
 
-  throw Object.assign(new Error('Неизвестный способ оплаты'), { statusCode: 400 });
+  // Method 3: CryptoBot (Crypto Pay API — multi-currency invoice)
+  if (paymentMethod === 'cryptobot') {
+    const invoice = await cryptoBotPayment.createInvoice({
+      order: orderRow,
+      product,
+      sku,
+      amount: paymentSpec.amount,
+    });
+
+    db.prepare(`
+      UPDATE orders
+      SET external_payment_id = ?, payment_url = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(invoice.externalPaymentId, invoice.invoiceUrl, orderId);
+
+    orderRow = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+    return {
+      order: hydrateOrder(orderRow),
+      payment: {
+        method: 'cryptobot',
+        ...invoice,
+      },
+    };
+  }
+
+  throw Object.assign(new Error('Неподдерживаемый способ оплаты'), { statusCode: 400 });
 }
 
 /**
@@ -312,10 +382,21 @@ export async function completePaymentAndFulfill(orderId, externalPaymentId = nul
           db.prepare(`
             UPDATE users
             SET referral_balance_usd = ROUND(referral_balance_usd + ?, 2),
-                demo_balance_usd = ROUND(demo_balance_usd + ?, 2),
                 updated_at = datetime('now')
             WHERE telegram_id = ?
-          `).run(bonusUsd, bonusUsd, buyer.referred_by);
+          `).run(bonusUsd, buyer.referred_by);
+
+          db.prepare(`
+            INSERT OR IGNORE INTO wallet_transactions (
+              id, user_id, type, amount_usd, payment_currency, payment_amount, status, description
+            ) VALUES (?, ?, 'referral_bonus', ?, 'USD', ?, 'completed', ?)
+          `).run(
+            `BONUS-${orderId}`,
+            buyer.referred_by,
+            bonusUsd,
+            bonusUsd,
+            `Партнёрский бонус за заказ ${orderId}`
+          );
         }
       }
     }

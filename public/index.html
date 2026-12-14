@@ -55,9 +55,9 @@
               <h1 class="page-title">Цифровые товары</h1>
               <p class="page-subtitle">Моментальная выдача кодов и пополнение аккаунтов 24/7</p>
             </div>
-            <button type="button" class="wallet-chip" id="headerBalanceBtn" title="Ваш баланс">
-              <span class="wallet-chip-label">Баланс</span>
-              <span class="wallet-chip-value" id="headerBalanceValue">—</span>
+            <button type="button" class="wallet-chip" id="headerBalanceBtn" title="Личный кабинет">
+              <span class="wallet-chip-label" id="headerBalanceLabel">Кабинет</span>
+              <span class="wallet-chip-value" id="headerBalanceValue">Войти</span>
             </button>
           </div>
         </div>
@@ -102,6 +102,11 @@
           <h2 class="section-title">Мои заказы</h2>
           <button type="button" class="text-btn" id="refreshOrdersBtn">Обновить</button>
         </div>
+        <div id="ordersGuestState" class="empty-state" hidden>
+          <p class="empty-title">Войдите в личный кабинет</p>
+          <p class="empty-text">История покупок, статусы оплаты и купленные цифровые коды сохраняются в вашем личном аккаунте.</p>
+          <button type="button" class="btn btn-primary" id="openAuthFromOrdersBtn">Войти или зарегистрироваться</button>
+        </div>
         <div id="ordersList" class="orders-list">
           <!-- Populated dynamically -->
         </div>
@@ -112,146 +117,285 @@
         </div>
       </section>
 
-      <!-- TAB 3: PROFILE & REFERRAL -->
-      <section id="view-profile" class="tab-view" aria-label="Профиль и реферальная программа" hidden>
-        <div class="profile-card">
-          <div class="profile-head">
-            <div class="avatar-circle" id="profileAvatar">А</div>
-            <div>
-              <h2 class="profile-name" id="profileName">Загрузка...</h2>
-              <p class="profile-meta" id="profileMeta">@username · ID —</p>
-            </div>
+      <!-- TAB 3: BALANCE -->
+      <section id="view-balance" class="tab-view" aria-label="Баланс и пополнения" hidden>
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Баланс</h2>
+            <p class="section-sub">Личный счёт, пополнение и история операций</p>
           </div>
-
-          <div class="wallet-panel">
-            <div>
-              <span class="wallet-label">Демо-баланс кошелька</span>
-              <div class="wallet-amount" id="profileBalance">$0.00</div>
-              <span class="wallet-sub" id="profileBalanceSub">Для мгновенного тестирования заказов</span>
-            </div>
-            <button type="button" class="btn btn-primary btn-sm" id="demoTopupBtn">+ $100 демо</button>
-          </div>
+          <button type="button" class="text-btn" id="refreshBalanceBtn" hidden>Обновить</button>
         </div>
 
-        <div class="surface-card">
-          <div class="card-header-row">
-            <h3 class="card-title">Партнёрская программа (CPA)</h3>
-            <span class="badge-emerald" id="refPctBadge">+3% с заказа</span>
-          </div>
-          <p class="card-desc">
-            Делитесь персональной ссылкой с друзьями. Вы автоматически получаете бонус на баланс с каждой их оплаченной покупки.
-          </p>
-
-          <div class="stat-pair">
-            <div class="stat-box">
-              <span class="stat-label">Приглашено друзей</span>
-              <span class="stat-value" id="refCountValue">0</span>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">Заработано</span>
-              <span class="stat-value" id="refEarningsValue">$0.00</span>
-            </div>
-          </div>
-
-          <div class="copy-row">
-            <input type="text" id="refLinkInput" class="mono-input" readonly value="" aria-label="Реферальная ссылка" />
-            <button type="button" class="btn btn-secondary btn-sm" id="copyRefLinkBtn">Копировать</button>
-          </div>
+        <div id="balanceGuestState" class="empty-state" hidden>
+          <p class="empty-title">Войдите в личный кабинет</p>
+          <p class="empty-text">Личный баланс, пополнение через Stars, USDT или CryptoBot и история операций доступны после входа.</p>
+          <button type="button" class="btn btn-primary" id="openAuthFromBalanceBtn">Войти или зарегистрироваться</button>
         </div>
 
-        <div class="surface-card">
-          <h3 class="card-title">Активные промокоды для теста</h3>
-          <div class="promo-hints">
-            <button type="button" class="promo-pill" data-promo="WELCOME5"><code>WELCOME5</code> — скидка 5%</button>
-            <button type="button" class="promo-pill" data-promo="GAMER10"><code>GAMER10</code> — 10% от $10</button>
-            <button type="button" class="promo-pill" data-promo="VIP15"><code>VIP15</code> — 15% от $30</button>
+        <div id="balanceAuthedView" hidden>
+          <div class="profile-card">
+            <div class="wallet-panel wallet-panel-stack">
+              <div>
+                <span class="wallet-label">Основной баланс</span>
+                <div class="wallet-amount" id="balanceMainAmount">$0.00</div>
+                <span class="wallet-sub" id="balanceMainSub">≈ 0 ₽</span>
+              </div>
+              <div class="balance-bonus-row">
+                <div>
+                  <span class="wallet-label">Реферальные бонусы</span>
+                  <div class="balance-bonus-val" id="balanceBonusAmount">$0.00</div>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="transferBonusBtn" hidden>На баланс</button>
+              </div>
+            </div>
           </div>
-        </div>
 
-        <div class="surface-card">
-          <h3 class="card-title">Статус интеграций</h3>
-          <ul class="status-list" id="gatewayStatusList">
-            <!-- Populated dynamically -->
-          </ul>
+          <div class="surface-card">
+            <h3 class="card-title">Пополнить баланс</h3>
+            <p class="card-desc">Выберите сумму и удобный способ оплаты — средства зачислятся автоматически после подтверждения.</p>
+
+            <div class="topup-presets" id="topupPresets">
+              <button type="button" class="preset-chip" data-amount="5">$5</button>
+              <button type="button" class="preset-chip active" data-amount="10">$10</button>
+              <button type="button" class="preset-chip" data-amount="25">$25</button>
+              <button type="button" class="preset-chip" data-amount="50">$50</button>
+            </div>
+
+            <div class="input-group" style="margin-bottom: 12px;">
+              <label for="topupAmountInput">Сумма в USD ($1 – $1000)</label>
+              <input type="number" id="topupAmountInput" class="text-input" min="1" max="1000" step="1" value="10" />
+            </div>
+
+            <div class="payment-options" id="topupMethodsContainer" style="margin-bottom: 12px;">
+              <button type="button" class="pay-option active" data-topup-method="stars">
+                <div class="pay-option-left">
+                  <span class="pay-title">Telegram Stars ★</span>
+                  <span class="pay-sub" id="topupStarsSub">Встроенная оплата Telegram</span>
+                </div>
+                <span class="pay-price" id="topupPriceStars">—</span>
+              </button>
+              <button type="button" class="pay-option" data-topup-method="usdt">
+                <div class="pay-option-left">
+                  <span class="pay-title">USDT</span>
+                  <span class="pay-sub" id="topupUsdtSub">Крипто-шлюз (TRC20)</span>
+                </div>
+                <span class="pay-price" id="topupPriceUsdt">—</span>
+              </button>
+              <button type="button" class="pay-option" data-topup-method="cryptobot">
+                <div class="pay-option-left">
+                  <span class="pay-title">CryptoBot</span>
+                  <span class="pay-sub" id="topupCryptoBotSub">USDT, TON, BTC и др.</span>
+                </div>
+                <span class="pay-price" id="topupPriceCryptoBot">—</span>
+              </button>
+            </div>
+
+            <button type="button" class="btn btn-primary btn-block" id="submitTopupBtn">Пополнить на $10.00</button>
+          </div>
+
+          <div class="surface-card">
+            <h3 class="card-title">История операций</h3>
+            <div id="walletTxList" class="tx-list">
+              <!-- Populated dynamically -->
+            </div>
+            <p id="emptyWalletTx" class="muted-note" hidden>Операций по балансу пока нет.</p>
+          </div>
         </div>
       </section>
 
-      <!-- TAB 4: ADMIN -->
-      <section id="view-admin" class="tab-view" aria-label="Панель управления" hidden>
+      <!-- TAB 4: PROFILE & PERSONAL CABINET -->
+      <section id="view-profile" class="tab-view" aria-label="Профиль" hidden>
+        <!-- Guest Login / Registration Card -->
+        <div id="profileGuestView" class="surface-card auth-card" hidden>
+          <div class="auth-header">
+            <h2 class="section-title">Личный кабинет</h2>
+            <p class="card-desc">Войдите в свой аккаунт или зарегистрируйтесь, чтобы оформлять заказы, пополнять баланс и хранить историю покупок.</p>
+          </div>
+          <div class="auth-tabs" role="tablist">
+            <button type="button" class="auth-tab active" data-auth-mode="login" data-auth-scope="profile">Вход</button>
+            <button type="button" class="auth-tab" data-auth-mode="register" data-auth-scope="profile">Регистрация</button>
+          </div>
+          <form id="profileAuthForm" class="auth-form" novalidate>
+            <div class="input-group" id="profileAuthNameGroup" hidden>
+              <label for="profileAuthName">Имя</label>
+              <input type="text" id="profileAuthName" class="text-input" placeholder="Например, Камиль" autocomplete="name" />
+            </div>
+            <div class="input-group">
+              <label for="profileAuthEmail">Email</label>
+              <input type="email" id="profileAuthEmail" class="text-input" placeholder="you@example.com" autocomplete="email" required />
+            </div>
+            <div class="input-group">
+              <label for="profileAuthPassword">Пароль</label>
+              <input type="password" id="profileAuthPassword" class="text-input" placeholder="Минимум 6 символов" autocomplete="current-password" required />
+            </div>
+            <p id="profileAuthError" class="field-feedback err" hidden></p>
+            <button type="submit" class="btn btn-primary btn-block" id="profileAuthSubmitBtn">Войти в кабинет</button>
+          </form>
+        </div>
+
+        <!-- Authenticated Personal Account View -->
+        <div id="profileAuthedView">
+          <div class="profile-card">
+            <div class="profile-head">
+              <div class="avatar-circle" id="profileAvatar">А</div>
+              <div class="profile-head-info">
+                <div class="profile-name-row">
+                  <h2 class="profile-name" id="profileName">Загрузка...</h2>
+                  <span class="auth-badge" id="profileAuthBadge">Email</span>
+                </div>
+                <p class="profile-meta" id="profileMeta">ID —</p>
+              </div>
+            </div>
+
+            <div class="wallet-panel">
+              <div>
+                <span class="wallet-label">Основной баланс</span>
+                <div class="wallet-amount" id="profileBalance">$0.00</div>
+                <span class="wallet-sub" id="profileBalanceSub">Управление счётом во вкладке «Баланс»</span>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="goBalanceFromProfileBtn">Пополнить</button>
+            </div>
+          </div>
+
+          <div class="surface-card">
+            <div class="card-header-row">
+              <h3 class="card-title">Партнёрская программа (CPA)</h3>
+              <span class="badge-emerald" id="refPctBadge">+3% с заказа</span>
+            </div>
+            <p class="card-desc">
+              Делитесь персональной ссылкой с друзьями. Вы автоматически получаете бонус с каждой их оплаченной покупки.
+            </p>
+
+            <div class="stat-pair">
+              <div class="stat-box">
+                <span class="stat-label">Приглашено друзей</span>
+                <span class="stat-value" id="refCountValue">0</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">Заработано</span>
+                <span class="stat-value" id="refEarningsValue">$0.00</span>
+              </div>
+            </div>
+
+            <div class="copy-row">
+              <input type="text" id="refLinkInput" class="mono-input" readonly value="" aria-label="Реферальная ссылка" />
+              <button type="button" class="btn btn-secondary btn-sm" id="copyRefLinkBtn">Копировать</button>
+            </div>
+          </div>
+
+          <div class="surface-card">
+            <h3 class="card-title">Активные промокоды</h3>
+            <div class="promo-hints">
+              <button type="button" class="promo-pill" data-promo="WELCOME5"><code>WELCOME5</code> — скидка 5%</button>
+              <button type="button" class="promo-pill" data-promo="GAMER10"><code>GAMER10</code> — 10% от $10</button>
+              <button type="button" class="promo-pill" data-promo="VIP15"><code>VIP15</code> — 15% от $30</button>
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-danger-outline btn-block" id="logoutBtn" hidden>
+            Выйти из аккаунта
+          </button>
+        </div>
+      </section>
+
+      <!-- TAB 5: MANAGEMENT (ADMIN) -->
+      <section id="view-admin" class="tab-view" aria-label="Управление магазином" hidden>
         <div class="section-header">
           <div>
-            <h2 class="section-title">Панель владельца</h2>
-            <p class="section-sub">Экономика, маржинальность и последние транзакции</p>
+            <h2 class="section-title">Управление</h2>
+            <p class="section-sub">Экономика, наценки, платёжные шлюзы и заказы</p>
           </div>
-          <button type="button" class="text-btn" id="refreshAdminBtn">Обновить</button>
+          <button type="button" class="text-btn" id="refreshAdminBtn" hidden>Обновить</button>
         </div>
 
-        <div class="kpi-grid" id="adminKpiGrid">
-          <div class="kpi-card">
-            <span class="kpi-label">Оборот (GMV)</span>
-            <span class="kpi-value" id="kpiGmv">$0.00</span>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Чистая прибыль</span>
-            <span class="kpi-value kpi-positive" id="kpiProfit">$0.00</span>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Заказов выдано</span>
-            <span class="kpi-value" id="kpiOrders">0</span>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Средняя маржа</span>
-            <span class="kpi-value" id="kpiMargin">0%</span>
-          </div>
+        <div id="adminAccessDenied" class="empty-state" hidden>
+          <p class="empty-title">Доступ для владельца магазина</p>
+          <p class="empty-text" id="adminDeniedText">Войдите под аккаунтом администратора (укажите Telegram ID в ADMIN_IDS или email в ADMIN_EMAILS в .env), чтобы управлять наценками и смотреть статистику.</p>
+          <button type="button" class="btn btn-primary" id="openAuthFromAdminBtn" hidden>Войти в аккаунт</button>
         </div>
 
-        <div class="surface-card">
-          <div class="card-header-row">
-            <h3 class="card-title">Управление наценкой (%)</h3>
-            <span class="muted-note">Цены на витрине обновляются сразу</span>
+        <div id="adminAuthedView" hidden>
+          <div class="kpi-grid" id="adminKpiGrid">
+            <div class="kpi-card">
+              <span class="kpi-label">Оборот (GMV)</span>
+              <span class="kpi-value" id="kpiGmv">$0.00</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Чистая прибыль</span>
+              <span class="kpi-value kpi-positive" id="kpiProfit">$0.00</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Заказов выдано</span>
+              <span class="kpi-value" id="kpiOrders">0</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Средняя маржа</span>
+              <span class="kpi-value" id="kpiMargin">0%</span>
+            </div>
           </div>
-          <div id="adminMarkupList" class="markup-list">
-            <!-- Populated dynamically -->
-          </div>
-        </div>
 
-        <div class="surface-card">
-          <h3 class="card-title">Последние заказы магазина</h3>
-          <div id="adminOrdersList" class="admin-orders-list">
-            <!-- Populated dynamically -->
+          <div class="surface-card">
+            <div class="card-header-row">
+              <h3 class="card-title">Управление наценкой (%)</h3>
+              <span class="muted-note">Цены на витрине обновляются сразу</span>
+            </div>
+            <div id="adminMarkupList" class="markup-list">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+
+          <div class="surface-card">
+            <h3 class="card-title">Статус платёжных интеграций</h3>
+            <ul class="status-list" id="gatewayStatusList">
+              <!-- Populated dynamically -->
+            </ul>
+          </div>
+
+          <div class="surface-card">
+            <h3 class="card-title">Последние заказы магазина</h3>
+            <div id="adminOrdersList" class="admin-orders-list">
+              <!-- Populated dynamically -->
+            </div>
           </div>
         </div>
       </section>
     </main>
 
-    <!-- Bottom Tab Navigation -->
+    <!-- Bottom Tab Navigation (5 sections) -->
     <nav class="bottom-nav" aria-label="Основная навигация">
       <button type="button" class="nav-item active" data-tab="catalog" id="nav-catalog">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/>
         </svg>
-        <span>Витрина</span>
+        <span>Магазин</span>
       </button>
       <button type="button" class="nav-item" data-tab="orders" id="nav-orders">
         <span class="nav-icon-wrap">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>
           </svg>
           <span class="nav-badge" id="ordersCountBadge" hidden>0</span>
         </span>
         <span>Заказы</span>
       </button>
+      <button type="button" class="nav-item" data-tab="balance" id="nav-balance">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>
+        </svg>
+        <span>Баланс</span>
+      </button>
       <button type="button" class="nav-item" data-tab="profile" id="nav-profile">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>
         </svg>
         <span>Профиль</span>
       </button>
-      <button type="button" class="nav-item" data-tab="admin" id="nav-admin" hidden>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>
+      <button type="button" class="nav-item" data-tab="admin" id="nav-admin">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>
         </svg>
-        <span>Админ</span>
+        <span>Управление</span>
       </button>
     </nav>
   </div>
@@ -310,33 +454,33 @@
         <div class="form-section">
           <label class="form-label">4. Способ оплаты</label>
           <div class="payment-options" id="paymentMethodsContainer">
-            <button type="button" class="pay-option active" data-method="demo" id="pay-demo">
-              <div class="pay-option-left">
-                <span class="pay-title">Демо-баланс</span>
-                <span class="pay-sub" id="payDemoSub">Мгновенная тестовая оплата</span>
-              </div>
-              <span class="pay-price" id="payPriceDemo">—</span>
-            </button>
-            <button type="button" class="pay-option" data-method="stars" id="pay-stars">
+            <button type="button" class="pay-option active" data-method="stars" id="pay-stars">
               <div class="pay-option-left">
                 <span class="pay-title">Telegram Stars ★</span>
                 <span class="pay-sub" id="payStarsSub">Встроенная оплата Telegram</span>
               </div>
               <span class="pay-price" id="payPriceStars">—</span>
             </button>
-            <button type="button" class="pay-option" data-method="cryptobot_usdt" id="pay-usdt">
+            <button type="button" class="pay-option" data-method="usdt" id="pay-usdt">
               <div class="pay-option-left">
-                <span class="pay-title">CryptoBot — USDT</span>
-                <span class="pay-sub" id="payUsdtSub">Оплата без комиссии сети</span>
+                <span class="pay-title">USDT</span>
+                <span class="pay-sub" id="payUsdtSub">Оплата USDT через крипто-шлюз</span>
               </div>
               <span class="pay-price" id="payPriceUsdt">—</span>
             </button>
-            <button type="button" class="pay-option" data-method="cryptobot_ton" id="pay-ton">
+            <button type="button" class="pay-option" data-method="cryptobot" id="pay-cryptobot">
               <div class="pay-option-left">
-                <span class="pay-title">CryptoBot — TON</span>
-                <span class="pay-sub" id="payTonSub">Моментальный перевод в TON</span>
+                <span class="pay-title">CryptoBot</span>
+                <span class="pay-sub" id="payCryptoBotSub">USDT, TON, BTC и др. через @CryptoBot</span>
               </div>
-              <span class="pay-price" id="payPriceTon">—</span>
+              <span class="pay-price" id="payPriceCryptoBot">—</span>
+            </button>
+            <button type="button" class="pay-option" data-method="balance" id="pay-balance">
+              <div class="pay-option-left">
+                <span class="pay-title">С внутреннего баланса</span>
+                <span class="pay-sub" id="payBalanceSub">Мгновенная оплата со счёта</span>
+              </div>
+              <span class="pay-price" id="payPriceBalance">—</span>
             </button>
           </div>
         </div>
@@ -383,6 +527,47 @@
 
       <div class="sheet-scroll" id="receiptBody">
         <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- AUTH MODAL (LOGIN / REGISTER) -->
+  <div id="authBackdrop" class="sheet-backdrop" hidden>
+    <div class="sheet sheet-compact" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+      <div class="sheet-handle-bar"><span class="sheet-handle"></span></div>
+      <div class="sheet-topbar">
+        <span class="sheet-region-pill" id="authModalTitle">Личный кабинет</span>
+        <button type="button" class="icon-btn" id="closeAuthModalBtn" aria-label="Закрыть">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="sheet-scroll">
+        <div class="auth-card">
+          <p class="card-desc" id="authModalSubtitle">Войдите или создайте личный аккаунт, чтобы оформлять заказы и сохранять историю покупок.</p>
+          <div class="auth-tabs" role="tablist">
+            <button type="button" class="auth-tab active" data-auth-mode="login" data-auth-scope="modal">Вход</button>
+            <button type="button" class="auth-tab" data-auth-mode="register" data-auth-scope="modal">Регистрация</button>
+          </div>
+          <form id="modalAuthForm" class="auth-form" novalidate>
+            <div class="input-group" id="modalAuthNameGroup" hidden>
+              <label for="modalAuthName">Имя</label>
+              <input type="text" id="modalAuthName" class="text-input" placeholder="Например, Камиль" autocomplete="name" />
+            </div>
+            <div class="input-group">
+              <label for="modalAuthEmail">Email</label>
+              <input type="email" id="modalAuthEmail" class="text-input" placeholder="you@example.com" autocomplete="email" required />
+            </div>
+            <div class="input-group">
+              <label for="modalAuthPassword">Пароль</label>
+              <input type="password" id="modalAuthPassword" class="text-input" placeholder="Минимум 6 символов" autocomplete="current-password" required />
+            </div>
+            <p id="modalAuthError" class="field-feedback err" hidden></p>
+            <button type="submit" class="btn btn-primary btn-block" id="modalAuthSubmitBtn">Войти в кабинет</button>
+          </form>
+        </div>
       </div>
     </div>
   </div>

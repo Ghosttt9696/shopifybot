@@ -30,6 +30,12 @@ export function createApp() {
       service: 'kamilpay-tma',
       supplierMode: config.supplier.mode,
       botConfigured: Boolean(config.telegram.botToken),
+      usdtGatewayProvider: config.usdtGateway.provider,
+      usdtGatewayConfigured: Boolean(
+        config.usdtGateway.provider === 'nowpayments'
+          ? config.usdtGateway.apiKey
+          : config.usdtGateway.merchantId && config.usdtGateway.apiKey
+      ),
       cryptoBotConfigured: Boolean(config.cryptoBot.token),
       timestamp: new Date().toISOString(),
     });

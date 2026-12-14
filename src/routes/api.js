@@ -1,7 +1,20 @@
 import express from 'express';
 import { config } from '../config.js';
 import { getDb } from '../db/database.js';
-import { telegramAuthMiddleware, requireAdminMiddleware } from '../middleware/telegramAuth.js';
+import {
+  telegramAuthMiddleware,
+  requireAuthMiddleware,
+  requireAdminMiddleware,
+  extractSessionToken,
+} from '../middleware/telegramAuth.js';
+import {
+  registerWebUser,
+  authenticateWebUser,
+  createSession,
+  deleteSession,
+  setSessionCookie,
+  clearSessionCookie,
+} from '../services/authService.js';
 import { calculateQuote, round2 } from '../services/pricing.js';
 import {
   createOrder,
@@ -10,7 +23,14 @@ import {
   hydrateProduct,
   validatePromoCode,
 } from '../services/orderService.js';
+import {
+  getWalletSummary,
+  createBalanceTopup,
+  completeBalanceTopup,
+  transferReferralToBalance,
+} from '../services/walletService.js';
 import { telegramStarsPayment } from '../services/payments/telegramStars.js';
+import { usdtGatewayPayment } from '../services/payments/usdtGateway.js';
 import { cryptoBotPayment } from '../services/payments/cryptoBot.js';
 import { getActiveSupplier } from '../services/suppliers/index.js';
 
@@ -18,8 +38,111 @@ export const apiRouter = express.Router();
 
 apiRouter.use(telegramAuthMiddleware);
 
+function serializeUser(db, user) {
+  if (!user) return null;
+  const referralEarnings = db
+    .prepare('SELECT COALESCE(SUM(bonus_usd), 0) AS total FROM referral_ledger WHERE referrer_id = ?')
+    .get(user.telegram_id);
+
+  const referralLink = user.telegram_linked
+    ? `https://t.me/${config.telegram.botUsername}?startapp=ref_${user.telegram_id}`
+    : `${config.webappUrl.replace(/\/$/, '')}/?startapp=ref_${user.telegram_id}`;
+
+  return {
+    telegram_id: user.telegram_id,
+    email: user.email || '',
+    username: user.username || '',
+    first_name: user.first_name || 'Пользователь',
+    last_name: user.last_name || '',
+    auth_provider: user.auth_provider || (user.telegram_linked ? 'telegram' : 'web'),
+    telegram_linked: Boolean(user.telegram_linked),
+    balance_usd: round2(user.balance_usd || 0),
+    referral_balance_usd: round2(user.referral_balance_usd || 0),
+    referral_count: user.referral_count || 0,
+    referral_earnings_usd: round2(referralEarnings?.total || 0),
+    is_admin: Boolean(user.is_admin),
+    referral_link: referralLink,
+  };
+}
+
 /**
- * Initial payload for Mini App startup: user profile, catalog, FX rates, payment gateway status.
+ * Web personal account registration (Email + Password).
+ */
+apiRouter.post('/auth/register', (req, res) => {
+  try {
+    const db = getDb();
+    const { email, password, firstName } = req.body || {};
+    const startParam = req.headers['x-start-param'] || req.query.startapp || req.body?.startParam || '';
+
+    const user = registerWebUser(db, {
+      email,
+      password,
+      firstName,
+      startParam: String(startParam),
+    });
+
+    const session = createSession(db, user.telegram_id);
+    setSessionCookie(res, session.token);
+
+    res.status(201).json({
+      authenticated: true,
+      authMode: 'web',
+      user: serializeUser(db, user),
+    });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+/**
+ * Web personal account login (Email + Password).
+ */
+apiRouter.post('/auth/login', (req, res) => {
+  try {
+    const db = getDb();
+    const { email, password } = req.body || {};
+    const user = authenticateWebUser(db, { email, password });
+
+    const session = createSession(db, user.telegram_id);
+    setSessionCookie(res, session.token);
+
+    res.json({
+      authenticated: true,
+      authMode: 'web',
+      user: serializeUser(db, user),
+    });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+/**
+ * Logout current web session.
+ */
+apiRouter.post('/auth/logout', (req, res) => {
+  const db = getDb();
+  const token = req.sessionToken || extractSessionToken(req);
+  if (token) {
+    deleteSession(db, token);
+  }
+  clearSessionCookie(res);
+  res.json({ ok: true });
+});
+
+/**
+ * Current session user info.
+ */
+apiRouter.get('/auth/me', (req, res) => {
+  const db = getDb();
+  res.json({
+    authenticated: Boolean(req.user),
+    authMode: req.authMode,
+    user: serializeUser(db, req.user),
+  });
+});
+
+/**
+ * Initial payload for Mini App / Web startup: user profile (if signed in), catalog, FX rates, payment gateway status.
  */
 apiRouter.get('/bootstrap', (req, res) => {
   const db = getDb();
@@ -28,41 +151,43 @@ apiRouter.get('/bootstrap', (req, res) => {
     .all();
 
   const products = productRows.map((p) => hydrateProduct(db, p));
-  const recentOrders = db
-    .prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 20')
-    .all(req.user.telegram_id)
-    .map(hydrateOrder);
+  const recentOrders = req.user
+    ? db
+        .prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 20')
+        .all(req.user.telegram_id)
+        .map(hydrateOrder)
+    : [];
 
-  const referralEarnings = db
-    .prepare('SELECT COALESCE(SUM(bonus_usd), 0) AS total FROM referral_ledger WHERE referrer_id = ?')
-    .get(req.user.telegram_id);
+  const walletTransactions = req.user ? getWalletSummary(db, req.user.telegram_id).transactions : [];
 
   res.json({
+    authenticated: Boolean(req.user),
     authMode: req.authMode,
-    user: {
-      telegram_id: req.user.telegram_id,
-      username: req.user.username,
-      first_name: req.user.first_name,
-      last_name: req.user.last_name,
-      demo_balance_usd: req.user.demo_balance_usd,
-      referral_balance_usd: req.user.referral_balance_usd,
-      referral_count: req.user.referral_count,
-      referral_earnings_usd: round2(referralEarnings?.total || 0),
-      is_admin: Boolean(req.user.is_admin),
-      referral_link: `https://t.me/${config.telegram.botUsername}?startapp=ref_${req.user.telegram_id}`,
-    },
+    user: serializeUser(db, req.user),
     meta: {
       fx: config.fx,
       referralBonusPct: Math.round(config.referralBonusRate * 100),
       supplierName: getActiveSupplier().name,
       gateways: {
-        demo: { enabled: true, live: true },
         stars: { enabled: true, live: telegramStarsPayment.isLiveConfigured() },
-        cryptobot: { enabled: true, live: cryptoBotPayment.isLiveConfigured() },
+        usdt: {
+          enabled: true,
+          live: usdtGatewayPayment.isLiveConfigured(),
+          provider: usdtGatewayPayment.getProvider(),
+          providerLabel: usdtGatewayPayment.getProviderLabel(),
+          network: usdtGatewayPayment.getNetwork(),
+        },
+        cryptobot: {
+          enabled: true,
+          live: cryptoBotPayment.isLiveConfigured(),
+          acceptedAssets: config.cryptoBot.acceptedAssets,
+        },
+        balance: { enabled: true, live: true },
       },
     },
     products,
     orders: recentOrders,
+    walletTransactions,
   });
 });
 
@@ -95,12 +220,13 @@ apiRouter.get('/products', (req, res) => {
 });
 
 /**
- * Quote calculator + promo code validator.
+ * Quote calculator + promo code validator (supports GET and POST).
  */
-apiRouter.post('/quote', (req, res) => {
+function handleQuote(req, res) {
   try {
     const db = getDb();
-    const { productId, skuId, promoCode } = req.body || {};
+    const source = req.method === 'GET' ? req.query || {} : req.body || {};
+    const { productId, skuId, promoCode } = source;
     const product = db.prepare('SELECT * FROM products WHERE id = ? AND is_active = 1').get(productId);
     if (!product) {
       return res.status(404).json({ error: 'Товар не найден' });
@@ -126,12 +252,15 @@ apiRouter.post('/quote', (req, res) => {
   } catch (err) {
     res.status(err.statusCode || 500).json({ error: err.message });
   }
-});
+}
+
+apiRouter.get('/quote', handleQuote);
+apiRouter.post('/quote', handleQuote);
 
 /**
- * Create a new order and initiate payment (Demo Wallet / Telegram Stars / CryptoBot).
+ * Create a new order and initiate payment (Telegram Stars / USDT Gateway / CryptoBot).
  */
-apiRouter.post('/orders', async (req, res) => {
+apiRouter.post('/orders', requireAuthMiddleware, async (req, res) => {
   try {
     const { productId, skuId, targetPayload, paymentMethod, promoCode } = req.body || {};
     const result = await createOrder({
@@ -139,17 +268,11 @@ apiRouter.post('/orders', async (req, res) => {
       productId,
       skuId,
       targetPayload,
-      paymentMethod: paymentMethod || 'demo',
+      paymentMethod: paymentMethod || 'stars',
       promoCode: promoCode || null,
     });
 
-    const db = getDb();
-    const updatedUser = db.prepare('SELECT demo_balance_usd, referral_balance_usd FROM users WHERE telegram_id = ?').get(req.user.telegram_id);
-
-    res.status(201).json({
-      ...result,
-      wallet: updatedUser,
-    });
+    res.status(201).json(result);
   } catch (err) {
     res.status(err.statusCode || 500).json({ error: err.message });
   }
@@ -158,7 +281,7 @@ apiRouter.post('/orders', async (req, res) => {
 /**
  * Sandbox payment completion endpoint (only allowed for sandbox invoices when live gateway token is absent).
  */
-apiRouter.post('/orders/:orderId/simulate-pay', async (req, res) => {
+apiRouter.post('/orders/:orderId/simulate-pay', requireAuthMiddleware, async (req, res) => {
   try {
     const db = getDb();
     const order = db
@@ -169,9 +292,11 @@ apiRouter.post('/orders/:orderId/simulate-pay', async (req, res) => {
       return res.status(404).json({ error: 'Заказ не найден' });
     }
 
+    const extId = String(order.external_payment_id || '');
     const isSandboxInvoice =
-      String(order.external_payment_id || '').startsWith('stars_sim_') ||
-      String(order.external_payment_id || '').startsWith('cb_sim_');
+      extId.startsWith('stars_sim_') ||
+      extId.startsWith('usdt_sim_') ||
+      extId.startsWith('cb_sim_');
 
     if (!isSandboxInvoice) {
       return res.status(403).json({
@@ -189,7 +314,7 @@ apiRouter.post('/orders/:orderId/simulate-pay', async (req, res) => {
 /**
  * List current user's orders.
  */
-apiRouter.get('/orders', (req, res) => {
+apiRouter.get('/orders', requireAuthMiddleware, (req, res) => {
   const db = getDb();
   const rows = db
     .prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 50')
@@ -200,7 +325,7 @@ apiRouter.get('/orders', (req, res) => {
 /**
  * Get single order by ID (owned by user or admin).
  */
-apiRouter.get('/orders/:orderId', (req, res) => {
+apiRouter.get('/orders/:orderId', requireAuthMiddleware, (req, res) => {
   const db = getDb();
   const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.orderId);
   if (!order) {
@@ -213,19 +338,74 @@ apiRouter.get('/orders/:orderId', (req, res) => {
 });
 
 /**
- * Refill sandbox demo wallet balance for testing.
+ * Wallet: Personal balance summary and transaction history.
  */
-apiRouter.post('/wallet/demo-topup', (req, res) => {
+apiRouter.get('/wallet', requireAuthMiddleware, (req, res) => {
   const db = getDb();
-  const amount = Math.min(500, Math.max(10, Number(req.body?.amount || 100)));
-  db.prepare(`
-    UPDATE users
-    SET demo_balance_usd = ROUND(demo_balance_usd + ?, 2), updated_at = datetime('now')
-    WHERE telegram_id = ?
-  `).run(amount, req.user.telegram_id);
+  res.json(getWalletSummary(db, req.user.telegram_id));
+});
 
-  const user = db.prepare('SELECT demo_balance_usd FROM users WHERE telegram_id = ?').get(req.user.telegram_id);
-  res.json({ demo_balance_usd: user.demo_balance_usd });
+/**
+ * Wallet: Initiate balance top-up via Telegram Stars, USDT Gateway, or CryptoBot.
+ */
+apiRouter.post('/wallet/topup', requireAuthMiddleware, async (req, res) => {
+  try {
+    const { amountUsd, paymentMethod } = req.body || {};
+    const result = await createBalanceTopup({
+      user: req.user,
+      amountUsd,
+      paymentMethod: paymentMethod || 'stars',
+    });
+    res.status(201).json(result);
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+/**
+ * Wallet: Complete sandbox top-up invoice when live gateway keys are not configured.
+ */
+apiRouter.post('/wallet/topup/:txId/simulate-pay', requireAuthMiddleware, (req, res) => {
+  try {
+    const db = getDb();
+    const tx = db
+      .prepare('SELECT * FROM wallet_transactions WHERE id = ? AND user_id = ?')
+      .get(req.params.txId, req.user.telegram_id);
+
+    if (!tx) {
+      return res.status(404).json({ error: 'Операция пополнения не найдена' });
+    }
+
+    const extId = String(tx.external_payment_id || '');
+    const isSandboxInvoice =
+      extId.startsWith('stars_sim_') ||
+      extId.startsWith('usdt_sim_') ||
+      extId.startsWith('cb_sim_');
+
+    if (!isSandboxInvoice) {
+      return res.status(403).json({
+        error: 'Симуляция доступна только для тестовых счетов без боевого токена.',
+      });
+    }
+
+    const result = completeBalanceTopup(tx.id, tx.external_payment_id);
+    res.json(result);
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+/**
+ * Wallet: Move accumulated CPA referral bonuses into main balance.
+ */
+apiRouter.post('/wallet/transfer-referral', requireAuthMiddleware, (req, res) => {
+  try {
+    const db = getDb();
+    const result = transferReferralToBalance(db, req.user.telegram_id);
+    res.json(result);
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
 });
 
 /**
